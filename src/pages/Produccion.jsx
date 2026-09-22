@@ -1,0 +1,473 @@
+import { useMemo, useState } from 'react'
+import { getDb, insert, update, remove } from '../services/db'
+import { useAuth } from '../context/AuthContext'
+import { PageHeader, Modal, Field, Badge, EmptyState, StatCard } from '../components/ui'
+import { hoyISO, formatFecha } from '../utils/format'
+import { Egg, Layers, CheckCircle, AlertTriangle, Plus, Filter, Trash2, Edit2, Clock } from 'lucide-react'
+
+const FORM_VACIO = {
+  lote_id: '',
+  fecha: hoyISO(),
+  turno: 'jornada',
+  total_huevos: '',
+  aptos: '',
+  rotos: '',
+  sucios: '',
+  observaciones: ''
+}
+
+export default function Produccion() {
+  const { user, esAdmin } = useAuth()
+  const [version, setVersion] = useState(0)
+  const data = useMemo(() => getDb(), [version])
+
+  const [fFecha, setFFecha] = useState('')
+  const [fLote, setFLote] = useState('')
+  const [modalAbierto, setModalAbierto] = useState(false)
+  const [editandoId, setEditandoId] = useState(null)
+  const [form, setForm] = useState(FORM_VACIO)
+  const [errorForm, setErrorForm] = useState('')
+
+  const bump = () => setVersion((v) => v + 1)
+  const set = (campo) => (e) => setForm({ ...form, [campo]: e.target.value })
+
+  const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
+  const usuarioById = Object.fromEntries(data.usuarios.map((u) => [u.id, u]))
+  const loteById = Object.fromEntries(data.lotes.map((l) => [l.id, l]))
+
+  const misGalpones = esAdmin ? null : user.galpones || []
+  const lotesPermitidos = data.lotes.filter(
+    (l) =>
+      l.tipo_ave === 'ponedora' &&
+      l.estado === 'activo' &&
+      (esAdmin || misGalpones.includes(l.galpon_id))
+  )
+
+  const registros = [...data.produccion]
+    .filter((p) => {
+      const l = loteById[p.lote_id]
+      if (!l || (!esAdmin && !misGalpones.includes(l.galpon_id))) return false
+      if (fFecha && p.fecha !== fFecha) return false
+      if (fLote && p.lote_id !== fLote) return false
+      return true
+    })
+    .sort(
+      (a, b) => b.fecha.localeCompare(a.fecha) || b.created_at.localeCompare(a.created_at)
+    )
+
+  // Métricas rápidas de hoy
+  const hoyStr = hoyISO()
+  const registrosHoy = data.produccion.filter(
+    (p) =>
+      p.fecha === hoyStr &&
+      (esAdmin || misGalpones.includes(loteById[p.lote_id]?.galpon_id))
+  )
+  const totalHoy = registrosHoy.reduce((s, p) => s + p.total_huevos, 0)
+  const aptosHoy = registrosHoy.reduce((s, p) => s + p.aptos, 0)
+  const cubetasHoy = Math.floor(totalHoy / 30)
+  const pctAptosHoy = totalHoy > 0 ? Math.round((aptosHoy / totalHoy) * 100) : 0
+
+  // Postura Hen-Day estimada para hoy
+  const gallinasActivas = lotesPermitidos.reduce((s, l) => s + l.existencias, 0)
+  const posturaHenDayHoy = gallinasActivas > 0 ? ((totalHoy / gallinasActivas) * 100).toFixed(1) : 0
+
+  function abrirNuevo() {
+    setEditandoId(null)
+    setForm({ ...FORM_VACIO, fecha: hoyISO() })
+    setErrorForm('')
+    setModalAbierto(true)
+  }
+
+  function abrirEdicion(r) {
+    setEditandoId(r.id)
+    setForm({
+      lote_id: r.lote_id,
+      fecha: r.fecha,
+      turno: r.turno || 'jornada',
+      total_huevos: String(r.total_huevos),
+      aptos: String(r.aptos),
+      rotos: String(r.rotos),
+      sucios: String(r.sucios),
+      observaciones: r.observaciones || ''
+    })
+    setErrorForm('')
+    setModalAbierto(true)
+  }
+
+  function puedeEditar(r) {
+    return esAdmin || (r.registrado_por === user.id && r.fecha === hoyISO())
+  }
+
+  // Cálculo en vivo para el formulario
+  const loteSeleccionado = form.lote_id ? loteById[form.lote_id] : null
+  const existenciasLote = loteSeleccionado?.existencias || 0
+  const totalFormNum = Number(form.total_huevos) || 0
+  const posturaFormPct = existenciasLote > 0 ? ((totalFormNum / existenciasLote) * 100).toFixed(1) : 0
+
+  function autocalcularTotal() {
+    const a = Number(form.aptos) || 0
+    const r = Number(form.rotos) || 0
+    const s = Number(form.sucios) || 0
+    setForm({ ...form, total_huevos: String(a + r + s) })
+  }
+
+  function guardar(e) {
+    e.preventDefault()
+    const total = Number(form.total_huevos) || 0
+    const aptos = Number(form.aptos) || 0
+    const rotos = Number(form.rotos) || 0
+    const sucios = Number(form.sucios) || 0
+
+    if (!form.lote_id) return setErrorForm('Selecciona un lote ponedor.')
+    if (form.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
+    if (total <= 0) return setErrorForm('El total de huevos recolectados debe ser mayor a 0.')
+    if (aptos + rotos + sucios > total) {
+      return setErrorForm('La suma de aptos, rotos y sucios no puede superar el total recolectado.')
+    }
+
+    const duplicado = data.produccion.some(
+      (p) =>
+        p.lote_id === form.lote_id &&
+        p.fecha === form.fecha &&
+        (p.turno || 'jornada') === form.turno &&
+        p.id !== editandoId
+    )
+    if (duplicado) {
+      return setErrorForm('Ya existe un registro para este lote, fecha y turno.')
+    }
+
+    const editando = editandoId ? data.produccion.find((p) => p.id === editandoId) : null
+    if (editando && !puedeEditar(editando)) {
+      return setErrorForm('Solo puedes editar registros del día actual.')
+    }
+
+    const datos = {
+      lote_id: form.lote_id,
+      fecha: form.fecha,
+      turno: form.turno,
+      total_huevos: total,
+      aptos,
+      rotos,
+      sucios,
+      observaciones: form.observaciones.trim()
+    }
+
+    if (editandoId) {
+      update('produccion', editandoId, datos)
+    } else {
+      insert('produccion', { ...datos, registrado_por: user.id })
+    }
+    setModalAbierto(false)
+    bump()
+  }
+
+  function eliminar(r) {
+    if (!confirm(`¿Eliminar la recolección del ${formatFecha(r.fecha)} (${loteById[r.lote_id]?.codigo})?`)) return
+    remove('produccion', r.id)
+    bump()
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Recolección de Huevos"
+        subtitle="Control diario de postura y calidad de cascarón"
+        actions={
+          <button className="btn btn-primary" onClick={abrirNuevo}>
+            <Plus size={18} /> Registrar Recolección
+          </button>
+        }
+      />
+
+      <div className="stat-grid">
+        <StatCard
+          label="Recolectado Hoy"
+          value={`${totalHoy.toLocaleString('es-CO')} u.`}
+          hint={`Cubetas: ${cubetasHoy}`}
+          tone="green"
+          icon={Egg}
+        />
+        <StatCard
+          label="Cubetas (30u)"
+          value={cubetasHoy}
+          hint="Panales completos"
+          tone="gold"
+          icon={Layers}
+        />
+        <StatCard
+          label="% Huevos Aptos"
+          value={`${pctAptosHoy}%`}
+          hint={`${aptosHoy.toLocaleString('es-CO')} comerciales`}
+          tone="blue"
+          icon={CheckCircle}
+        />
+        <StatCard
+          label="Tasa de Postura"
+          value={`${posturaHenDayHoy}%`}
+          hint={`Base: ${gallinasActivas.toLocaleString('es-CO')} aves`}
+          tone="purple"
+          icon={AlertTriangle}
+        />
+      </div>
+
+      {/* Filtros horizontales */}
+      <div className="card" style={{ marginBottom: '16px', padding: '12px 16px' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
+            <Filter size={15} /> <strong>Filtros:</strong>
+          </div>
+          <input
+            type="date"
+            value={fFecha}
+            onChange={(e) => setFFecha(e.target.value)}
+            max={hoyISO()}
+            style={{ width: 'auto', padding: '7px 10px', fontSize: '0.85rem' }}
+          />
+          <select
+            value={fLote}
+            onChange={(e) => setFLote(e.target.value)}
+            style={{ width: 'auto', padding: '7px 10px', fontSize: '0.85rem' }}
+          >
+            <option value="">Todos los lotes</option>
+            {data.lotes
+              .filter((l) => l.tipo_ave === 'ponedora' && (esAdmin || misGalpones.includes(l.galpon_id)))
+              .map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.codigo} ({l.existencias} aves)
+                </option>
+              ))}
+          </select>
+          {(fFecha || fLote) && (
+            <button
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                setFFecha('')
+                setFLote('')
+              }}
+            >
+              Limpiar
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Lista Móvil Estilo App Cards */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        {registros.length === 0 ? (
+          <div className="card" style={{ textAlign: 'center', padding: '36px 16px' }}>
+            <EmptyState>No hay recolecciones registradas con estos filtros.</EmptyState>
+          </div>
+        ) : (
+          registros.map((r) => {
+            const l = loteById[r.lote_id]
+            const posturaLote = l && l.existencias > 0
+              ? ((r.total_huevos / l.existencias) * 100).toFixed(1)
+              : null
+            const panales = Math.floor(r.total_huevos / 30)
+
+            return (
+              <div key={r.id} className="card" style={{ padding: '14px 16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <strong style={{ fontSize: '1rem', color: 'var(--text-primary)' }}>
+                        {formatFecha(r.fecha)}
+                      </strong>
+                      <Badge tone={r.turno === 'tarde' ? 'orange' : r.turno === 'mañana' ? 'gold' : 'blue'}>
+                        {r.turno || 'jornada'}
+                      </Badge>
+                    </div>
+                    <div className="muted" style={{ fontSize: '0.78rem', marginTop: '2px' }}>
+                      Lote <strong>{l?.codigo || '-'}</strong> · {galponById[l?.galpon_id]?.nombre || 'Galpón'}
+                    </div>
+                  </div>
+
+                  {posturaLote && (
+                    <Badge tone={Number(posturaLote) >= 80 ? 'green' : Number(posturaLote) >= 65 ? 'gold' : 'red'}>
+                      {posturaLote}% postura
+                    </Badge>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', margin: '8px 0' }}>
+                  <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#047857' }}>
+                    {r.total_huevos.toLocaleString('es-CO')}
+                  </span>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    huevos ({panales} cubetas + {r.total_huevos % 30} u.)
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px', fontSize: '0.75rem' }}>
+                  <span className="badge badge-green">✓ {r.aptos} aptos</span>
+                  {r.rotos > 0 && <span className="badge badge-red">✕ {r.rotos} rotos</span>}
+                  {r.sucios > 0 && <span className="badge badge-gold">● {r.sucios} sucios</span>}
+                </div>
+
+                {r.observaciones && (
+                  <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--text-secondary)', background: 'var(--surface-tertiary)', padding: '6px 10px', borderRadius: '6px' }}>
+                    {r.observaciones}
+                  </div>
+                )}
+
+                {puedeEditar(r) && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '10px', borderTop: '1px solid var(--border-subtle)', paddingTop: '8px' }}>
+                    <button
+                      className="btn btn-outline btn-sm"
+                      onClick={() => abrirEdicion(r)}
+                    >
+                      <Edit2 size={13} /> Editar
+                    </button>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={() => eliminar(r)}
+                    >
+                      <Trash2 size={13} /> Eliminar
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })
+        )}
+      </div>
+
+      {modalAbierto && (
+        <Modal
+          title={editandoId ? 'Editar Recolección' : 'Nueva Recolección de Huevos'}
+          onClose={() => setModalAbierto(false)}
+        >
+          <form onSubmit={guardar}>
+            <Field label="Lote de Gallinas Ponedoras">
+              <select value={form.lote_id} onChange={set('lote_id')} required>
+                <option value="">Selecciona un lote activo…</option>
+                {lotesPermitidos.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.codigo} · {galponById[l.galpon_id]?.nombre} ({l.existencias.toLocaleString('es-CO')} aves)
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <div className="form-row">
+              <Field label="Fecha">
+                <input
+                  type="date"
+                  value={form.fecha}
+                  onChange={set('fecha')}
+                  max={hoyISO()}
+                  required
+                />
+              </Field>
+              <Field label="Turno / Jornada">
+                <select value={form.turno} onChange={set('turno')} required>
+                  <option value="jornada">Jornada Completa</option>
+                  <option value="mañana">Turno Mañana</option>
+                  <option value="tarde">Turno Tarde</option>
+                </select>
+              </Field>
+            </div>
+
+            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '14px', marginBottom: '14px', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <strong style={{ fontSize: '0.82rem' }}>Clasificación de Calidad:</strong>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                  onClick={autocalcularTotal}
+                >
+                  Sumar al Total
+                </button>
+              </div>
+
+              <div className="form-row">
+                <Field label="Aptos (Comerciales)">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={form.aptos}
+                    onChange={set('aptos')}
+                    required
+                  />
+                </Field>
+                <Field label="Rotos / Rajados">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={form.rotos}
+                    onChange={set('rotos')}
+                  />
+                </Field>
+                <Field label="Sucios / Inviables">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={form.sucios}
+                    onChange={set('sucios')}
+                  />
+                </Field>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <Field label="Total Recolectado">
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="0"
+                  value={form.total_huevos}
+                  onChange={set('total_huevos')}
+                  required
+                />
+              </Field>
+
+              {loteSeleccionado && (
+                <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Tasa de Postura Estimada:
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
+                    <span style={{ fontSize: '1.3rem', fontWeight: 800, color: '#047857' }}>
+                      {posturaFormPct}%
+                    </span>
+                    <small className="muted">
+                      ({totalFormNum} / {existenciasLote} aves)
+                    </small>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <Field label="Observaciones">
+              <textarea
+                value={form.observaciones}
+                onChange={set('observaciones')}
+                placeholder="Novedades de la jornada..."
+                rows={2}
+              />
+            </Field>
+
+            {errorForm && <div className="alert alert-error">{errorForm}</div>}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '16px' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setModalAbierto(false)}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Guardar Recolección
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  )
+}

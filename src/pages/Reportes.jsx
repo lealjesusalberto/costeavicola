@@ -1,0 +1,595 @@
+import { useMemo, useState } from 'react'
+import { getDb } from '../services/db'
+import { useAuth } from '../context/AuthContext'
+import { PageHeader, StatCard, Badge, EmptyState } from '../components/ui'
+import { hoyISO, isoRelativo, formatFecha } from '../utils/format'
+import {
+  FileText,
+  Calendar,
+  Layers,
+  Egg,
+  TrendingUp,
+  Download,
+  Printer,
+  BarChart3,
+  CheckCircle,
+  AlertCircle
+} from 'lucide-react'
+
+export default function Reportes() {
+  const { user, esAdmin } = useAuth()
+  const data = useMemo(() => getDb(), [])
+
+  const [tab, setTab] = useState('diario') // 'diario' | 'semanal' | 'mensual'
+  const [fechaDiaria, setFechaDiaria] = useState(hoyISO())
+  const [fechaSemanal, setFechaSemanal] = useState(hoyISO())
+  const [mesSeleccionado, setMesSeleccionado] = useState(hoyISO().slice(0, 7))
+
+  const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
+  const loteById = Object.fromEntries(data.lotes.map((l) => [l.id, l]))
+  const misGalpones = esAdmin ? null : user.galpones || []
+
+  // Filtrar recolecciones según permisos
+  const produccionesPermitidas = useMemo(() => {
+    return data.produccion.filter((p) => {
+      const l = loteById[p.lote_id]
+      return l && (esAdmin || misGalpones.includes(l.galpon_id))
+    })
+  }, [data.produccion, loteById, esAdmin, misGalpones])
+
+  /* -------------------------------------------------------------
+   * REPORTE DIARIO
+   * ----------------------------------------------------------- */
+  const prodsDia = useMemo(() => {
+    return produccionesPermitidas.filter((p) => p.fecha === fechaDiaria)
+  }, [produccionesPermitidas, fechaDiaria])
+
+  // Día anterior para comparativa
+  const diaAnteriorISO = useMemo(() => {
+    const d = new Date(fechaDiaria + 'T00:00:00')
+    d.setDate(d.getDate() - 1)
+    return d.toISOString().slice(0, 10)
+  }, [fechaDiaria])
+
+  const prodsDiaAnterior = useMemo(() => {
+    return produccionesPermitidas.filter((p) => p.fecha === diaAnteriorISO)
+  }, [produccionesPermitidas, diaAnteriorISO])
+
+  const totalHuevosDia = prodsDia.reduce((s, p) => s + p.total_huevos, 0)
+  const aptosDia = prodsDia.reduce((s, p) => s + p.aptos, 0)
+  const rotosDia = prodsDia.reduce((s, p) => s + p.rotos, 0)
+  const suciosDia = prodsDia.reduce((s, p) => s + p.sucios, 0)
+  const totalHuevosAyer = prodsDiaAnterior.reduce((s, p) => s + p.total_huevos, 0)
+
+  const diffAyerPct = totalHuevosAyer > 0
+    ? (((totalHuevosDia - totalHuevosAyer) / totalHuevosAyer) * 100).toFixed(1)
+    : null
+
+  const cubetasDia = Math.floor(totalHuevosDia / 30)
+  const pctAptosDia = totalHuevosDia > 0 ? Math.round((aptosDia / totalHuevosDia) * 100) : 0
+
+  // Postura Hen-Day del día
+  const gallinasPonedorasActivas = useMemo(() => {
+    return data.lotes
+      .filter((l) => l.tipo_ave === 'ponedora' && l.estado === 'activo' && (esAdmin || misGalpones.includes(l.galpon_id)))
+      .reduce((s, l) => s + l.existencias, 0)
+  }, [data.lotes, esAdmin, misGalpones])
+
+  const posturaDiaPct = gallinasPonedorasActivas > 0
+    ? ((totalHuevosDia / gallinasPonedorasActivas) * 100).toFixed(1)
+    : '0'
+
+  /* -------------------------------------------------------------
+   * REPORTE SEMANAL (Últimos 7 días a partir de la fecha seleccionada)
+   * ----------------------------------------------------------- */
+  const diasSemana = useMemo(() => {
+    const arr = []
+    const ref = new Date(fechaSemanal + 'T00:00:00')
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(ref)
+      d.setDate(d.getDate() - i)
+      const fStr = d.toISOString().slice(0, 10)
+      const prods = produccionesPermitidas.filter((p) => p.fecha === fStr)
+      const total = prods.reduce((s, p) => s + p.total_huevos, 0)
+      const aptos = prods.reduce((s, p) => s + p.aptos, 0)
+      const mermas = prods.reduce((s, p) => s + (p.rotos + p.sucios), 0)
+      const postura = gallinasPonedorasActivas > 0
+        ? ((total / gallinasPonedorasActivas) * 100).toFixed(1)
+        : '0'
+      arr.push({ fecha: fStr, total, aptos, mermas, postura, cubetas: Math.floor(total / 30) })
+    }
+    return arr
+  }, [fechaSemanal, produccionesPermitidas, gallinasPonedorasActivas])
+
+  const totalSemana = diasSemana.reduce((s, d) => s + d.total, 0)
+  const aptosSemana = diasSemana.reduce((s, d) => s + d.aptos, 0)
+  const cubetasSemana = Math.floor(totalSemana / 30)
+  const promedioDiarioSemana = Math.round(totalSemana / 7)
+  const maxDiaSemana = Math.max(...diasSemana.map((d) => d.total), 1)
+  const mejorDiaSemana = [...diasSemana].sort((a, b) => b.total - a.total)[0]
+
+  /* -------------------------------------------------------------
+   * REPORTE MENSUAL
+   * ----------------------------------------------------------- */
+  const prodsMes = useMemo(() => {
+    return produccionesPermitidas.filter((p) => p.fecha.startsWith(mesSeleccionado))
+  }, [produccionesPermitidas, mesSeleccionado])
+
+  const totalMes = prodsMes.reduce((s, p) => s + p.total_huevos, 0)
+  const aptosMes = prodsMes.reduce((s, p) => s + p.aptos, 0)
+  const rotosMes = prodsMes.reduce((s, p) => s + p.rotos, 0)
+  const suciosMes = prodsMes.reduce((s, p) => s + p.sucios, 0)
+  const cubetasMes = Math.floor(totalMes / 30)
+
+  // Días únicos con producción en el mes
+  const diasUnicosMes = new Set(prodsMes.map((p) => p.fecha)).size || 1
+  const promedioDiarioMes = Math.round(totalMes / diasUnicosMes)
+  const pctMermaMes = totalMes > 0 ? (((rotosMes + suciosMes) / totalMes) * 100).toFixed(1) : '0'
+
+  // Rendimiento mensual por Lote
+  const rendimientoLotesMes = useMemo(() => {
+    const lotesMap = {}
+    prodsMes.forEach((p) => {
+      if (!lotesMap[p.lote_id]) {
+        lotesMap[p.lote_id] = { total: 0, aptos: 0, rotos: 0, sucios: 0, count: 0 }
+      }
+      lotesMap[p.lote_id].total += p.total_huevos
+      lotesMap[p.lote_id].aptos += p.aptos
+      lotesMap[p.lote_id].rotos += p.rotos
+      lotesMap[p.lote_id].sucios += p.sucios
+      lotesMap[p.lote_id].count += 1
+    })
+    return Object.entries(lotesMap).map(([id, val]) => {
+      const lote = loteById[id]
+      const galpon = galponById[lote?.galpon_id]
+      const posturaMedia = lote && lote.existencias > 0
+        ? ((val.total / (lote.existencias * val.count)) * 100).toFixed(1)
+        : '0'
+      const pctDelTotal = totalMes > 0 ? ((val.total / totalMes) * 100).toFixed(1) : '0'
+      return { id, lote, galpon, ...val, posturaMedia, pctDelTotal }
+    })
+  }, [prodsMes, loteById, galponById, totalMes])
+
+  /* -------------------------------------------------------------
+   * EXPORTAR CSV
+   * ----------------------------------------------------------- */
+  function exportarCSV() {
+    let filas = []
+    let nombreArchivo = `reporte_recoleccion_${tab}_${hoyISO()}.csv`
+
+    if (tab === 'diario') {
+      filas = [
+        ['Fecha', 'Lote', 'Galpon', 'Total Huevos', 'Aptos', 'Rotos', 'Sucios', 'Panales (30u)']
+      ]
+      prodsDia.forEach((p) => {
+        const l = loteById[p.lote_id]
+        filas.push([
+          p.fecha,
+          l?.codigo || p.lote_id,
+          galponById[l?.galpon_id]?.nombre || '',
+          p.total_huevos,
+          p.aptos,
+          p.rotos,
+          p.sucios,
+          Math.floor(p.total_huevos / 30)
+        ])
+      })
+    } else if (tab === 'semanal') {
+      filas = [['Fecha', 'Total Huevos', 'Aptos', 'Mermas', 'Panales (30u)', '% Postura']]
+      diasSemana.forEach((d) => {
+        filas.push([d.fecha, d.total, d.aptos, d.mermas, d.cubetas, `${d.postura}%`])
+      })
+    } else {
+      filas = [
+        ['Lote', 'Galpon', 'Total Huevos', 'Aptos', 'Mermas', 'Panales (30u)', '% Del Total', '% Postura Media']
+      ]
+      rendimientoLotesMes.forEach((r) => {
+        filas.push([
+          r.lote?.codigo || r.id,
+          r.galpon?.nombre || '',
+          r.total,
+          r.aptos,
+          r.rotos + r.sucios,
+          Math.floor(r.total / 30),
+          `${r.pctDelTotal}%`,
+          `${r.posturaMedia}%`
+        ])
+      })
+    }
+
+    const contenidoCSV = '\uFEFF' + filas.map((e) => e.join(';')).join('\n')
+    const blob = new Blob([contenidoCSV], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', nombreArchivo)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Reportes de Recolección de Huevos"
+        subtitle="Métricas consolidadas, análisis de rendimiento de postura y exportación"
+        actions={
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button className="btn btn-outline" onClick={exportarCSV}>
+              <Download size={16} /> Exportar CSV
+            </button>
+            <button className="btn btn-secondary" onClick={() => window.print()}>
+              <Printer size={16} /> Imprimir / PDF
+            </button>
+          </div>
+        }
+      />
+
+      <div className="tabs">
+        <button
+          className={`tab-btn ${tab === 'diario' ? 'active' : ''}`}
+          onClick={() => setTab('diario')}
+        >
+          <Calendar size={18} /> Reporte Diario
+        </button>
+        <button
+          className={`tab-btn ${tab === 'semanal' ? 'active' : ''}`}
+          onClick={() => setTab('semanal')}
+        >
+          <BarChart3 size={18} /> Reporte Semanal
+        </button>
+        <button
+          className={`tab-btn ${tab === 'mensual' ? 'active' : ''}`}
+          onClick={() => setTab('mensual')}
+        >
+          <TrendingUp size={18} /> Reporte Mensual Consolidado
+        </button>
+      </div>
+
+      {/* ==================== REPORTE DIARIO ==================== */}
+      {tab === 'diario' && (
+        <>
+          <div className="card" style={{ marginBottom: '20px', padding: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span className="muted">Seleccionar Fecha:</span>
+              <input
+                type="date"
+                value={fechaDiaria}
+                onChange={(e) => setFechaDiaria(e.target.value)}
+                max={hoyISO()}
+                style={{ width: 'auto' }}
+              />
+              <span className="badge badge-gray">{formatFecha(fechaDiaria)}</span>
+            </div>
+          </div>
+
+          <div className="stat-grid">
+            <StatCard
+              label="Huevos Recolectados"
+              value={`${totalHuevosDia.toLocaleString('es-CO')} u.`}
+              hint={
+                diffAyerPct !== null
+                  ? `${Number(diffAyerPct) >= 0 ? '+' : ''}${diffAyerPct}% vs ayer (${totalHuevosAyer.toLocaleString('es-CO')} u.)`
+                  : 'Sin registro del día anterior'
+              }
+              tone="green"
+              icon={Egg}
+            />
+            <StatCard
+              label="Panales / Cubetas (30u)"
+              value={`${cubetasDia} cubetas`}
+              hint={`Sobrante: ${totalHuevosDia % 30} unidades`}
+              tone="gold"
+              icon={Layers}
+            />
+            <StatCard
+              label="% Huevos Aptos (Comerciales)"
+              value={`${pctAptosDia}%`}
+              hint={`Aptos: ${aptosDia.toLocaleString('es-CO')} · Mermas: ${rotosDia + suciosDia}`}
+              tone="blue"
+              icon={CheckCircle}
+            />
+            <StatCard
+              label="Tasa de Postura Hen-Day"
+              value={`${posturaDiaPct}%`}
+              hint={`Base: ${gallinasPonedorasActivas.toLocaleString('es-CO')} gallinas activas`}
+              tone="purple"
+              icon={TrendingUp}
+            />
+          </div>
+
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+              <h3>Detalle de Recolección del Día ({formatFecha(fechaDiaria)})</h3>
+            </div>
+            <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lote</th>
+                    <th>Galpón</th>
+                    <th style={{ textAlign: 'right' }}>Gallinas Activas</th>
+                    <th style={{ textAlign: 'right' }}>Total Huevos</th>
+                    <th style={{ textAlign: 'right' }}>Cubetas (30u)</th>
+                    <th style={{ textAlign: 'right' }}>Aptos</th>
+                    <th style={{ textAlign: 'right' }}>Rotos</th>
+                    <th style={{ textAlign: 'right' }}>Sucios</th>
+                    <th style={{ textAlign: 'center' }}>% Postura Lote</th>
+                    <th>Observaciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {prodsDia.length === 0 ? (
+                    <tr>
+                      <td colSpan={10}>
+                        <EmptyState>No hay recolección registrada para esta fecha ({formatFecha(fechaDiaria)}).</EmptyState>
+                      </td>
+                    </tr>
+                  ) : (
+                    prodsDia.map((p) => {
+                      const lote = loteById[p.lote_id]
+                      const posturaLote = lote && lote.existencias > 0
+                        ? ((p.total_huevos / lote.existencias) * 100).toFixed(1)
+                        : null
+
+                      return (
+                        <tr key={p.id}>
+                          <td><strong>{lote?.codigo}</strong> ({lote?.raza})</td>
+                          <td>{galponById[lote?.galpon_id]?.nombre}</td>
+                          <td style={{ textAlign: 'right' }}>{lote?.existencias.toLocaleString('es-CO')}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, fontSize: '1rem' }}>
+                            {p.total_huevos.toLocaleString('es-CO')}
+                          </td>
+                          <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>
+                            <strong>{Math.floor(p.total_huevos / 30)}</strong>
+                          </td>
+                          <td style={{ textAlign: 'right', color: '#047857' }}>{p.aptos.toLocaleString('es-CO')}</td>
+                          <td style={{ textAlign: 'right', color: p.rotos > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                            {p.rotos}
+                          </td>
+                          <td style={{ textAlign: 'right', color: p.sucios > 0 ? 'var(--accent-orange)' : 'inherit' }}>
+                            {p.sucios}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            {posturaLote ? (
+                              <Badge tone={Number(posturaLote) >= 80 ? 'green' : 'gold'}>
+                                {posturaLote}%
+                              </Badge>
+                            ) : '-'}
+                          </td>
+                          <td>
+                            <span className="muted">{p.observaciones || '-'}</span>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== REPORTE SEMANAL ==================== */}
+      {tab === 'semanal' && (
+        <>
+          <div className="card" style={{ marginBottom: '20px', padding: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span className="muted">Semana que finaliza en:</span>
+              <input
+                type="date"
+                value={fechaSemanal}
+                onChange={(e) => setFechaSemanal(e.target.value)}
+                max={hoyISO()}
+                style={{ width: 'auto' }}
+              />
+              <span className="badge badge-blue">
+                Período: {formatFecha(diasSemana[0]?.fecha)} — {formatFecha(diasSemana[6]?.fecha)}
+              </span>
+            </div>
+          </div>
+
+          <div className="stat-grid">
+            <StatCard
+              label="Total Huevos de la Semana"
+              value={`${totalSemana.toLocaleString('es-CO')} u.`}
+              hint={`Cubetas: ${cubetasSemana} panales`}
+              tone="green"
+              icon={Egg}
+            />
+            <StatCard
+              label="Promedio Diario Semanal"
+              value={`${promedioDiarioSemana.toLocaleString('es-CO')} u.`}
+              hint="Media de postura por día"
+              tone="gold"
+              icon={BarChart3}
+            />
+            <StatCard
+              label="Día Pico de Recolección"
+              value={mejorDiaSemana ? `${mejorDiaSemana.total.toLocaleString('es-CO')} u.` : '0'}
+              hint={mejorDiaSemana ? formatFecha(mejorDiaSemana.fecha) : '-'}
+              tone="blue"
+              icon={TrendingUp}
+            />
+            <StatCard
+              label="% Aptos Semanales"
+              value={totalSemana > 0 ? `${Math.round((aptosSemana / totalSemana) * 100)}%` : '0%'}
+              hint={`Mermas de la semana: ${(totalSemana - aptosSemana).toLocaleString('es-CO')} u.`}
+              tone="purple"
+              icon={CheckCircle}
+            />
+          </div>
+
+          {/* Gráfico de Barras de la Semana */}
+          <div className="card" style={{ marginBottom: '24px' }}>
+            <h2>Evolución de Recolección Diaria en la Semana</h2>
+            <div className="chart-bar-wrap" style={{ height: '200px' }}>
+              {diasSemana.map((d) => (
+                <div key={d.fecha} className="chart-bar-item">
+                  <span className="chart-value-tip">{d.total > 0 ? d.total : ''}</span>
+                  <div
+                    className="chart-bar-fill"
+                    style={{
+                      height: `${Math.max(6, Math.round((d.total / maxDiaSemana) * 100))}%`
+                    }}
+                    title={`${formatFecha(d.fecha)}: ${d.total} huevos (${d.postura}% postura)`}
+                  />
+                  <span className="chart-label">{formatFecha(d.fecha).slice(0, 5)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+              <h3>Tabla Resumen Diario de la Semana</h3>
+            </div>
+            <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th style={{ textAlign: 'right' }}>Total Huevos</th>
+                    <th style={{ textAlign: 'right' }}>Cubetas (30u)</th>
+                    <th style={{ textAlign: 'right' }}>Huevos Aptos</th>
+                    <th style={{ textAlign: 'right' }}>Mermas (Rotos + Sucios)</th>
+                    <th style={{ textAlign: 'center' }}>% Postura Diaria</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {diasSemana.map((d) => (
+                    <tr key={d.fecha}>
+                      <td><strong>{formatFecha(d.fecha)}</strong></td>
+                      <td style={{ textAlign: 'right', fontWeight: 700 }}>{d.total.toLocaleString('es-CO')}</td>
+                      <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>{d.cubetas}</td>
+                      <td style={{ textAlign: 'right', color: '#047857' }}>{d.aptos.toLocaleString('es-CO')}</td>
+                      <td style={{ textAlign: 'right', color: d.mermas > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                        {d.mermas}
+                      </td>
+                      <td style={{ textAlign: 'center' }}>
+                        <Badge tone={Number(d.postura) >= 80 ? 'green' : Number(d.postura) > 0 ? 'gold' : 'gray'}>
+                          {d.postura}%
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== REPORTE MENSUAL ==================== */}
+      {tab === 'mensual' && (
+        <>
+          <div className="card" style={{ marginBottom: '20px', padding: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span className="muted">Seleccionar Mes:</span>
+              <input
+                type="month"
+                value={mesSeleccionado}
+                onChange={(e) => setMesSeleccionado(e.target.value)}
+                style={{ width: 'auto' }}
+              />
+              <span className="badge badge-gold">
+                {new Date(mesSeleccionado + '-02').toLocaleDateString('es-CO', {
+                  month: 'long',
+                  year: 'numeric'
+                })}
+              </span>
+            </div>
+          </div>
+
+          <div className="stat-grid">
+            <StatCard
+              label="Producción Total del Mes"
+              value={`${totalMes.toLocaleString('es-CO')} u.`}
+              hint={`Panales totales: ${cubetasMes} cubetas`}
+              tone="green"
+              icon={Egg}
+            />
+            <StatCard
+              label="Promedio Diario del Mes"
+              value={`${promedioDiarioMes.toLocaleString('es-CO')} u./día`}
+              hint={`Calculado sobre ${diasUnicosMes} días registrados`}
+              tone="gold"
+              icon={BarChart3}
+            />
+            <StatCard
+              label="Huevos Comerciales Aptos"
+              value={`${aptosMes.toLocaleString('es-CO')} u.`}
+              hint={totalMes > 0 ? `${((aptosMes / totalMes) * 100).toFixed(1)}% de rendimiento útil` : '-'}
+              tone="blue"
+              icon={CheckCircle}
+            />
+            <StatCard
+              label="% Merma Acumulada del Mes"
+              value={`${pctMermaMes}%`}
+              hint={`Rotos: ${rotosMes} · Sucios: ${suciosMes}`}
+              tone="red"
+              icon={AlertCircle}
+            />
+          </div>
+
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+              <h3>Aporte y Rendimiento Acumulado por Lote en el Mes</h3>
+            </div>
+            <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Lote</th>
+                    <th>Galpón</th>
+                    <th>Raza</th>
+                    <th style={{ textAlign: 'right' }}>Total Huevos</th>
+                    <th style={{ textAlign: 'right' }}>Cubetas (30u)</th>
+                    <th style={{ textAlign: 'right' }}>Aptos</th>
+                    <th style={{ textAlign: 'right' }}>Mermas</th>
+                    <th style={{ textAlign: 'right' }}>% Aporte Granja</th>
+                    <th style={{ textAlign: 'center' }}>% Postura Media</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rendimientoLotesMes.length === 0 ? (
+                    <tr>
+                      <td colSpan={9}>
+                        <EmptyState>No se registraron recolecciones en el mes seleccionado.</EmptyState>
+                      </td>
+                    </tr>
+                  ) : (
+                    rendimientoLotesMes.map((r) => (
+                      <tr key={r.id}>
+                        <td><strong>{r.lote?.codigo}</strong></td>
+                        <td>{r.galpon?.nombre}</td>
+                        <td>{r.lote?.raza}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{r.total.toLocaleString('es-CO')}</td>
+                        <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>
+                          <strong>{Math.floor(r.total / 30)}</strong>
+                        </td>
+                        <td style={{ textAlign: 'right', color: '#047857' }}>{r.aptos.toLocaleString('es-CO')}</td>
+                        <td style={{ textAlign: 'right', color: (r.rotos + r.sucios) > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                          {r.rotos + r.sucios}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <span style={{ fontWeight: 600 }}>{r.pctDelTotal}%</span>
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <Badge tone={Number(r.posturaMedia) >= 80 ? 'green' : 'gold'}>
+                            {r.posturaMedia}%
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  )
+}

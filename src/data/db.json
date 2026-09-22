@@ -1,0 +1,25 @@
+{
+  "usuarios": [
+    {
+      "id": "u_admin",
+      "nombre": "Administrador Avícola Coste",
+      "documento": "",
+      "email": "costeavicola@admin.com",
+      "password": "coste123",
+      "telefono": "",
+      "rol": "admin",
+      "galpones": ["g1", "g2", "g3"],
+      "activo": true,
+      "created_at": "2026-09-22T00:00:00.000Z"
+    }
+  ],
+  "galpones": [
+    { "id": "g1", "codigo": "GP-1", "nombre": "Galpón 1", "capacidad": 2500, "activo": true },
+    { "id": "g2", "codigo": "GP-2", "nombre": "Galpón 2", "capacidad": 2500, "activo": true },
+    { "id": "g3", "codigo": "GP-3", "nombre": "Galpón 3", "capacidad": 3000, "activo": true }
+  ],
+  "lotes": [],
+  "produccion": [],
+  "movimientos": [],
+  "tareas": []
+}
