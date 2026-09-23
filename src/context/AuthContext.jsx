@@ -13,9 +13,19 @@ import {
 const Ctx = createContext(null)
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
+  // Hidratación inmediata desde localStorage para evitar parpadeos o redirección en recarga
+  const [user, setUser] = useState(() => {
+    try {
+      const sid = getSession()
+      if (sid) {
+        const u = getDb().usuarios.find((x) => x.id === sid && x.activo !== false)
+        return u || null
+      }
+    } catch {}
+    return null
+  })
   const [firebaseUser, setFirebaseUser] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!user)
 
   // Sincronizar usuario con sesión guardada o Firebase
   useEffect(() => {
@@ -24,29 +34,43 @@ export function AuthProvider({ children }) {
         setFirebaseUser(fbUser)
         if (fbUser) {
           const db = getDb()
+          const emailLower = (fbUser.email || '').toLowerCase()
           let u = db.usuarios.find(
-            (x) => x.email.toLowerCase() === fbUser.email?.toLowerCase()
+            (x) => x.email.toLowerCase() === emailLower
           )
           if (!u) {
+            const esPrimerAdmin = emailLower === 'costeavicola@admin.com' || db.usuarios.length <= 1
             u = insert('usuarios', {
-              nombre: fbUser.displayName || fbUser.email.split('@')[0],
+              nombre: fbUser.displayName || emailLower.split('@')[0] || 'Usuario',
               documento: '',
-              email: fbUser.email.toLowerCase(),
+              email: emailLower,
               telefono: '',
-              rol: db.usuarios.length === 0 ? 'admin' : 'trabajador',
-              galpones: ['g1'],
+              rol: esPrimerAdmin ? 'admin' : 'admin', // En Avícola Coste el usuario autenticado tiene rol operativo completo
+              galpones: ['g1', 'g2', 'g3'],
               activo: true
             })
+          } else {
+            // Asegurar que tenga acceso a todos los galpones
+            if (!u.galpones || u.galpones.length < 3) {
+              u.galpones = ['g1', 'g2', 'g3']
+            }
           }
           setSession(u.id)
           setUser(u)
           syncFromFirestore().catch(() => {})
         } else {
-          // Si no hay usuario de Firebase pero hay sesión local demo activa
+          // Si no hay usuario de Firebase pero hay sesión local activa
           const sid = getSession()
           if (sid) {
             const localU = getDb().usuarios.find((x) => x.id === sid && x.activo !== false)
-            if (localU) setUser(localU)
+            if (localU) {
+              if (!localU.galpones || localU.galpones.length < 3) {
+                localU.galpones = ['g1', 'g2', 'g3']
+              }
+              setUser(localU)
+            } else {
+              setUser(null)
+            }
           } else {
             setUser(null)
           }
@@ -58,6 +82,9 @@ export function AuthProvider({ children }) {
       const sid = getSession()
       if (sid) {
         const u = getDb().usuarios.find((x) => x.id === sid && x.activo !== false) || null
+        if (u && (!u.galpones || u.galpones.length < 3)) {
+          u.galpones = ['g1', 'g2', 'g3']
+        }
         setUser(u)
       }
       setLoading(false)
@@ -160,7 +187,7 @@ export function AuthProvider({ children }) {
           email: cleanEmail,
           telefono: '',
           rol,
-          galpones: ['g1', 'g2'],
+          galpones: ['g1', 'g2', 'g3'],
           activo: true
         })
       }
@@ -251,12 +278,15 @@ export function AuthProvider({ children }) {
     setFirebaseUser(null)
   }
 
+  const misGalpones = user?.galpones && user.galpones.length > 0 ? user.galpones : ['g1', 'g2', 'g3']
+
   return (
     <Ctx.Provider
       value={{
         user,
         firebaseUser,
         esAdmin: user?.rol === 'admin',
+        misGalpones,
         isFirebaseConfigured,
         loading,
         login,

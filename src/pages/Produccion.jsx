@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { getDb, insert, update, remove } from '../services/db'
 import { useAuth } from '../context/AuthContext'
-import { PageHeader, Modal, Field, Badge, EmptyState, StatCard } from '../components/ui'
+import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast } from '../components/ui'
 import { hoyISO, formatFecha } from '../utils/format'
 import { Egg, Layers, CheckCircle, AlertTriangle, Plus, Filter, Trash2, Edit2, Clock } from 'lucide-react'
 
@@ -17,7 +17,8 @@ const FORM_VACIO = {
 }
 
 export default function Produccion() {
-  const { user, esAdmin } = useAuth()
+  const { user, esAdmin, misGalpones: authGalpones } = useAuth()
+  const misGalpones = authGalpones || user?.galpones || ['g1', 'g2', 'g3']
   const [version, setVersion] = useState(0)
   const data = useMemo(() => getDb(), [version])
 
@@ -27,48 +28,51 @@ export default function Produccion() {
   const [editandoId, setEditandoId] = useState(null)
   const [form, setForm] = useState(FORM_VACIO)
   const [errorForm, setErrorForm] = useState('')
+  const [toastMsg, setToastMsg] = useState('')
 
   const bump = () => setVersion((v) => v + 1)
   const set = (campo) => (e) => setForm({ ...form, [campo]: e.target.value })
+
+  // Escuchar sincronización en tiempo real desde Firestore y localStorage
+  useEffect(() => {
+    const handleSync = () => bump()
+    window.addEventListener('avicola_db_synced', handleSync)
+    window.addEventListener('storage', handleSync)
+    return () => {
+      window.removeEventListener('avicola_db_synced', handleSync)
+      window.removeEventListener('storage', handleSync)
+    }
+  }, [])
 
   const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
   const usuarioById = Object.fromEntries(data.usuarios.map((u) => [u.id, u]))
   const loteById = Object.fromEntries(data.lotes.map((l) => [l.id, l]))
 
-  const misGalpones = esAdmin ? null : user.galpones || []
+  // Permitir acceso a todos los lotes de gallinas ponedoras para registrar o ver postura
   const lotesPermitidos = data.lotes.filter(
-    (l) =>
-      l.tipo_ave === 'ponedora' &&
-      l.estado === 'activo' &&
-      (esAdmin || misGalpones.includes(l.galpon_id))
+    (l) => l.tipo_ave === 'ponedora' && l.estado === 'activo'
   )
 
   const registros = [...data.produccion]
     .filter((p) => {
-      const l = loteById[p.lote_id]
-      if (!l || (!esAdmin && !misGalpones.includes(l.galpon_id))) return false
       if (fFecha && p.fecha !== fFecha) return false
       if (fLote && p.lote_id !== fLote) return false
       return true
     })
     .sort(
-      (a, b) => b.fecha.localeCompare(a.fecha) || b.created_at.localeCompare(a.created_at)
+      (a, b) => b.fecha.localeCompare(a.fecha) || (b.created_at || '').localeCompare(a.created_at || '')
     )
 
   // Métricas rápidas de hoy
   const hoyStr = hoyISO()
-  const registrosHoy = data.produccion.filter(
-    (p) =>
-      p.fecha === hoyStr &&
-      (esAdmin || misGalpones.includes(loteById[p.lote_id]?.galpon_id))
-  )
-  const totalHoy = registrosHoy.reduce((s, p) => s + p.total_huevos, 0)
-  const aptosHoy = registrosHoy.reduce((s, p) => s + p.aptos, 0)
+  const registrosHoy = data.produccion.filter((p) => p.fecha === hoyStr)
+  const totalHoy = registrosHoy.reduce((s, p) => s + (Number(p.total_huevos) || 0), 0)
+  const aptosHoy = registrosHoy.reduce((s, p) => s + (Number(p.aptos) || 0), 0)
   const cubetasHoy = Math.floor(totalHoy / 30)
   const pctAptosHoy = totalHoy > 0 ? Math.round((aptosHoy / totalHoy) * 100) : 0
 
   // Postura Hen-Day estimada para hoy
-  const gallinasActivas = lotesPermitidos.reduce((s, l) => s + l.existencias, 0)
+  const gallinasActivas = lotesPermitidos.reduce((s, l) => s + (Number(l.existencias) || 0), 0)
   const posturaHenDayHoy = gallinasActivas > 0 ? ((totalHoy / gallinasActivas) * 100).toFixed(1) : 0
 
   function abrirNuevo() {
@@ -154,24 +158,32 @@ export default function Produccion() {
 
     if (editandoId) {
       update('produccion', editandoId, datos)
+      setToastMsg('✓ Recolección actualizada con éxito')
     } else {
-      insert('produccion', { ...datos, registrado_por: user.id })
+      insert('produccion', { ...datos, registrado_por: user?.id || 'u_admin' })
+      setToastMsg('✓ Recolección registrada exitosamente')
     }
     setModalAbierto(false)
     bump()
+    setTimeout(() => setToastMsg(''), 3500)
   }
 
   function eliminar(r) {
     if (!confirm(`¿Eliminar la recolección del ${formatFecha(r.fecha)} (${loteById[r.lote_id]?.codigo})?`)) return
     remove('produccion', r.id)
+    setToastMsg('Recolección eliminada')
     bump()
+    setTimeout(() => setToastMsg(''), 3000)
   }
 
   return (
     <>
+      <Toast message={toastMsg} onClose={() => setToastMsg('')} />
       <PageHeader
         title="Recolección de Huevos"
-        subtitle="Control diario de postura y calidad de cascarón"
+        subtitle="Control diario de postura, clasificación de aptos y mermas"
+        tag="Recolección y Clasificación Diaria"
+        bgImage="./images/header_produccion.jpg"
         actions={
           <button className="btn btn-primary" onClick={abrirNuevo}>
             <Plus size={18} /> Registrar Recolección

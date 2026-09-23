@@ -39,6 +39,9 @@ export function getDb() {
 
 export function saveDb(db) {
   localStorage.setItem(DB_KEY, JSON.stringify(db))
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('avicola_db_synced', { detail: { timestamp: Date.now() } }))
+  }
 }
 
 export function resetDb() {
@@ -60,10 +63,13 @@ export function uid(prefix = 'id') {
 
 export function insert(coleccion, item) {
   const db = getDb()
+  if (!Array.isArray(db[coleccion])) {
+    db[coleccion] = []
+  }
   const registro = {
     ...item,
-    id: uid(coleccion.slice(0, 1)),
-    created_at: new Date().toISOString()
+    id: item.id || uid(coleccion.slice(0, 1)),
+    created_at: item.created_at || new Date().toISOString()
   }
   db[coleccion].push(registro)
   saveDb(db)
@@ -80,6 +86,7 @@ export function insert(coleccion, item) {
 
 export function update(coleccion, id, cambios) {
   const db = getDb()
+  if (!Array.isArray(db[coleccion])) return null
   const i = db[coleccion].findIndex((x) => x.id === id)
   if (i === -1) return null
   db[coleccion][i] = { ...db[coleccion][i], ...cambios }
@@ -97,20 +104,21 @@ export function update(coleccion, id, cambios) {
 
 export function remove(coleccion, id) {
   const db = getDb()
+  if (!Array.isArray(db[coleccion])) return
   db[coleccion] = db[coleccion].filter((x) => x.id !== id)
   saveDb(db)
 
   // Eliminar en Firestore si está disponible
   if (firestore) {
     try {
-      const docRef = doc(firestore, coleccion, id)
+      const docRef = doc(firestore, coleccion, String(id))
       deleteDoc(docRef).catch(() => {})
     } catch {}
   }
 }
 
 /**
- * Carga inicial desde Firestore si hay documentos en la nube
+ * Carga inicial y respaldo inteligente con Firestore (Merge bidireccional)
  */
 export async function syncFromFirestore() {
   if (!firestore) return false
@@ -122,11 +130,38 @@ export async function syncFromFirestore() {
     try {
       const snapshot = await getDocs(collection(firestore, col))
       if (!snapshot.empty) {
-        const items = []
-        snapshot.forEach((d) => items.push({ id: d.id, ...d.data() }))
-        if (items.length > 0) {
-          db[col] = items
+        const cloudItems = []
+        snapshot.forEach((d) => {
+          cloudItems.push({ id: d.id, ...d.data() })
+        })
+
+        // Merge inteligente por id: no borrar elementos locales que aún no estén en la nube
+        const localItems = Array.isArray(db[col]) ? db[col] : []
+        const mergedMap = new Map()
+
+        for (const loc of localItems) {
+          if (loc && loc.id) mergedMap.set(loc.id, loc)
+        }
+        for (const cld of cloudItems) {
+          if (cld && cld.id) {
+            const existing = mergedMap.get(cld.id)
+            mergedMap.set(cld.id, { ...existing, ...cld })
+          }
+        }
+
+        const mergedList = Array.from(mergedMap.values())
+        if (JSON.stringify(mergedList) !== JSON.stringify(localItems)) {
+          db[col] = mergedList
           hayCambios = true
+        }
+      } else {
+        // Si la nube está vacía pero tenemos datos locales (ej. lotes o recolecciones recién creadas),
+        // respaldarlas a Firestore
+        const localItems = Array.isArray(db[col]) ? db[col] : []
+        for (const item of localItems) {
+          if (item && item.id) {
+            syncDocToFirestore(col, item.id, item).catch(() => {})
+          }
         }
       }
     } catch (e) {

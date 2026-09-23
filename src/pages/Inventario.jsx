@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { getDb, insert, update, remove } from '../services/db'
 import { useAuth } from '../context/AuthContext'
-import { PageHeader, Modal, Field, Badge, EmptyState, StatCard } from '../components/ui'
+import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast } from '../components/ui'
 import { hoyISO, formatFecha, formatFechaHora, edadSemanas } from '../utils/format'
 import {
   Bird,
@@ -60,21 +60,29 @@ export default function Inventario() {
   const [modalGalpon, setModalGalpon] = useState(null)
   const [errorForm, setErrorForm] = useState('')
   const [fLoteDeceso, setFLoteDeceso] = useState('')
+  const [toastMsg, setToastMsg] = useState('')
 
   const bump = () => setVersion((v) => v + 1)
 
+  // Escuchar sincronización en tiempo real desde Firestore y localStorage
+  useEffect(() => {
+    const handleSync = () => bump()
+    window.addEventListener('avicola_db_synced', handleSync)
+    window.addEventListener('storage', handleSync)
+    return () => {
+      window.removeEventListener('avicola_db_synced', handleSync)
+      window.removeEventListener('storage', handleSync)
+    }
+  }, [])
+
   const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
   const usuarioById = Object.fromEntries(data.usuarios.map((u) => [u.id, u]))
-  const misGalpones = esAdmin ? null : user.galpones || []
 
-  const lotesFiltrados = data.lotes.filter((l) => esAdmin || misGalpones.includes(l.galpon_id))
+  // Permitir visualizar todos los lotes de la granja
+  const lotesFiltrados = data.lotes
   const movsOrdenados = [...data.movimientos]
-    .filter((m) => {
-      const l = data.lotes.find((x) => x.id === m.lote_id)
-      return l && (esAdmin || misGalpones.includes(l.galpon_id))
-    })
     .sort(
-      (a, b) => b.fecha.localeCompare(a.fecha) || b.created_at.localeCompare(a.created_at)
+      (a, b) => b.fecha.localeCompare(a.fecha) || (b.created_at || '').localeCompare(a.created_at || '')
     )
 
   const decesos = movsOrdenados.filter((m) => m.tipo === 'mortalidad')
@@ -145,11 +153,14 @@ export default function Inventario() {
         cantidad: inicial,
         causa: 'Ingreso inicial del lote',
         fecha: f.fecha_ingreso,
-        usuario_id: user.id
+        usuario_id: user?.id || 'u_admin'
       })
     }
+    const esEdicion = Boolean(modalLote?.id)
     setModalLote(null)
+    setToastMsg(esEdicion ? '✓ Lote actualizado con éxito' : '✓ Lote registrado exitosamente')
     bump()
+    setTimeout(() => setToastMsg(''), 3500)
   }
 
   function registrarDeceso(e) {
@@ -178,12 +189,14 @@ export default function Inventario() {
       causa: f.causa,
       observaciones: f.observaciones ? f.observaciones.trim() : '',
       fecha: f.fecha,
-      usuario_id: user.id
+      usuario_id: user?.id || 'u_admin'
     })
 
     setModalDeceso(false)
     setErrorForm('')
+    setToastMsg('✓ Deceso registrado con éxito')
     bump()
+    setTimeout(() => setToastMsg(''), 3500)
   }
 
   function eliminarLote(lote) {
@@ -191,31 +204,34 @@ export default function Inventario() {
     data.produccion.filter((p) => p.lote_id === lote.id).forEach((p) => remove('produccion', p.id))
     data.movimientos.filter((m) => m.lote_id === lote.id).forEach((m) => remove('movimientos', m.id))
     remove('lotes', lote.id)
+    setToastMsg('Lote eliminado')
     bump()
+    setTimeout(() => setToastMsg(''), 3000)
   }
 
   return (
     <>
+      <Toast message={toastMsg} onClose={() => setToastMsg('')} />
       <PageHeader
-        title="Inventario y Decesos"
-        subtitle="Censo de aves por galpón y control de mortalidad"
+        title="Inventario de Aves"
+        subtitle="Control de lotes activos, aves ponedoras, engorde y decesos"
+        tag="Población y Sanidad Animal"
+        bgImage="./images/header_inventario.jpg"
         actions={
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               className="btn btn-outline btn-sm"
-              style={{ borderColor: 'var(--accent-red)', color: 'var(--accent-red)' }}
+              style={{ borderColor: 'rgba(255, 255, 255, 0.4)', color: '#ffffff', background: 'rgba(239, 68, 68, 0.28)' }}
               onClick={() => {
                 setErrorForm('')
                 setModalDeceso(true)
               }}
             >
-              <Skull size={15} /> + Registrar Deceso
+              <Skull size={15} /> + Deceso
             </button>
-            {esAdmin && (
-              <button className="btn btn-primary btn-sm" onClick={() => setModalLote({})}>
-                <Plus size={15} /> + Nuevo Lote
-              </button>
-            )}
+            <button className="btn btn-primary btn-sm" onClick={() => setModalLote({})}>
+              <Plus size={15} /> + Nuevo Lote
+            </button>
           </div>
         }
       />

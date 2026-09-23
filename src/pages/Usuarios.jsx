@@ -94,11 +94,13 @@ export default function Usuarios() {
   return (
     <>
       <PageHeader
-        title="Usuarios"
-        subtitle="Administradores y trabajadores de la granja"
+        title="Equipo y Usuarios"
+        subtitle="Administradores, técnicos y trabajadores de la granja"
+        tag="Gestión de Personal"
+        bgImage="./images/header_galpones.jpg"
         actions={
           <button className="btn btn-primary" onClick={abrirNuevo}>
-            + Nuevo usuario
+            + Nuevo Usuario
           </button>
         }
       />

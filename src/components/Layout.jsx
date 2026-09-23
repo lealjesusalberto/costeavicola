@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import {
@@ -9,13 +10,14 @@ import {
   Users,
   LogOut,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Smartphone
 } from 'lucide-react'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: Home },
   { to: '/produccion', label: 'Huevos', icon: Egg },
-  { to: '/inventario', label: 'Aves & Bajas', icon: Bird },
+  { to: '/inventario', label: 'Aves', icon: Bird },
   { to: '/reportes', label: 'Reportes', icon: BarChart3 },
   { to: '/tareas', label: 'Tareas', icon: CheckSquare },
   { to: '/usuarios', label: 'Usuarios', icon: Users, roles: ['admin'], desktopOnly: true }
@@ -24,8 +26,35 @@ const NAV_ITEMS = [
 export default function Layout() {
   const { user, esAdmin, isFirebaseConfigured, logout } = useAuth()
   const nav = useNavigate()
+  const [deferredPrompt, setDeferredPrompt] = useState(null)
 
-  const allowedNav = NAV_ITEMS.filter((i) => !i.roles || i.roles.includes(user.rol))
+  useEffect(() => {
+    const handleBeforeInstall = (e) => {
+      e.preventDefault()
+      setDeferredPrompt(e)
+    }
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null)
+    }
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall)
+    window.addEventListener('appinstalled', handleAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall)
+      window.removeEventListener('appinstalled', handleAppInstalled)
+    }
+  }, [])
+
+  const handleInstallPWA = async () => {
+    if (!deferredPrompt) return
+    deferredPrompt.prompt()
+    const { outcome } = await deferredPrompt.userChoice
+    if (outcome === 'accepted') {
+      setDeferredPrompt(null)
+    }
+  }
+
+  const userRol = user?.rol || 'trabajador'
+  const allowedNav = NAV_ITEMS.filter((i) => !i.roles || i.roles.includes(userRol))
   const mobileNav = allowedNav.filter((i) => !i.desktopOnly)
 
   return (
@@ -60,6 +89,24 @@ export default function Layout() {
         </nav>
 
         <div className="sidebar-foot">
+          {deferredPrompt && (
+            <button
+              className="btn btn-outline"
+              onClick={handleInstallPWA}
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                marginBottom: '10px',
+                fontSize: '0.8rem',
+                padding: '8px 12px',
+                borderColor: 'var(--accent-gold)',
+                color: 'var(--accent-gold)',
+                background: 'rgba(245, 158, 11, 0.1)'
+              }}
+            >
+              <Smartphone size={15} /> Instalar App PWA
+            </button>
+          )}
           {isFirebaseConfigured ? (
             <span className="firebase-badge connected">
               <CheckCircle2 size={12} /> Firebase Auth Activo
@@ -77,36 +124,41 @@ export default function Layout() {
 
       {/* Contenedor Principal (Móvil First) */}
       <div className="app-content-wrapper">
-        {/* Barra superior estilo App Nativa */}
+        {/* Barra superior estilo App Nativa (Inspirada en Guía de Referencia) */}
         <header className="app-topbar">
-          <div className="topbar-brand-mobile">
-            <div className="brand-icon-mini">AC</div>
-            <div className="topbar-title-wrap">
-              <strong>Avícola Coste</strong>
-              <small>{esAdmin ? 'Panel Administrador' : 'Panel de Campo'}</small>
+          <div className="topbar-user-profile">
+            <div className="topbar-avatar">
+              {user?.nombre ? user.nombre.slice(0, 2).toUpperCase() : 'AC'}
+            </div>
+            <div className="topbar-user-info">
+              <span className="topbar-greeting">Avícola Coste</span>
+              <strong className="topbar-username">
+                {user?.nombre?.split(' ')[0] || 'Administrador'}
+              </strong>
             </div>
           </div>
 
           <div className="topbar-actions">
-            <div className="user-badge-pill">
-              <div className="user-avatar-circle">
-                {user?.nombre ? user.nombre.slice(0, 2).toUpperCase() : 'AC'}
-              </div>
-              <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                {user?.nombre?.split(' ')[0] || 'Admin'}
-              </span>
-            </div>
+            {deferredPrompt && (
+              <button
+                className="topbar-circle-btn install-btn"
+                onClick={handleInstallPWA}
+                title="Instalar App Avícola Coste"
+              >
+                <Smartphone size={16} />
+                <span className="install-label">Instalar</span>
+              </button>
+            )}
 
             <button
-              className="btn-icon"
+              className="topbar-circle-btn"
               title="Cerrar sesión"
-              style={{ color: 'var(--text-secondary)' }}
               onClick={async () => {
                 await logout()
                 nav('/login')
               }}
             >
-              <LogOut size={18} />
+              <LogOut size={16} />
             </button>
           </div>
         </header>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { getDb } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, StatCard, Badge, EmptyState } from '../components/ui'
@@ -17,25 +17,40 @@ import {
 } from 'lucide-react'
 
 export default function Reportes() {
-  const { user, esAdmin } = useAuth()
-  const data = useMemo(() => getDb(), [])
+  const { user, esAdmin, misGalpones: authGalpones } = useAuth()
+  const misGalpones = authGalpones || user?.galpones || ['g1', 'g2', 'g3']
+  const [version, setVersion] = useState(0)
+  const data = useMemo(() => getDb(), [version])
+
+  // Escuchar sincronización en tiempo real
+  useEffect(() => {
+    const handleSync = () => setVersion((v) => v + 1)
+    window.addEventListener('avicola_db_synced', handleSync)
+    window.addEventListener('storage', handleSync)
+    return () => {
+      window.removeEventListener('avicola_db_synced', handleSync)
+      window.removeEventListener('storage', handleSync)
+    }
+  }, [])
 
   const [tab, setTab] = useState('diario') // 'diario' | 'semanal' | 'mensual'
   const [fechaDiaria, setFechaDiaria] = useState(hoyISO())
   const [fechaSemanal, setFechaSemanal] = useState(hoyISO())
   const [mesSeleccionado, setMesSeleccionado] = useState(hoyISO().slice(0, 7))
 
-  const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
-  const loteById = Object.fromEntries(data.lotes.map((l) => [l.id, l]))
-  const misGalpones = esAdmin ? null : user.galpones || []
+  const galponById = useMemo(
+    () => Object.fromEntries((data?.galpones || []).map((g) => [g.id, g])),
+    [data?.galpones]
+  )
+  const loteById = useMemo(
+    () => Object.fromEntries((data?.lotes || []).map((l) => [l.id, l])),
+    [data?.lotes]
+  )
 
-  // Filtrar recolecciones según permisos
+  // Análisis global de todas las recolecciones
   const produccionesPermitidas = useMemo(() => {
-    return data.produccion.filter((p) => {
-      const l = loteById[p.lote_id]
-      return l && (esAdmin || misGalpones.includes(l.galpon_id))
-    })
-  }, [data.produccion, loteById, esAdmin, misGalpones])
+    return data?.produccion || []
+  }, [data?.produccion])
 
   /* -------------------------------------------------------------
    * REPORTE DIARIO
@@ -55,11 +70,11 @@ export default function Reportes() {
     return produccionesPermitidas.filter((p) => p.fecha === diaAnteriorISO)
   }, [produccionesPermitidas, diaAnteriorISO])
 
-  const totalHuevosDia = prodsDia.reduce((s, p) => s + p.total_huevos, 0)
-  const aptosDia = prodsDia.reduce((s, p) => s + p.aptos, 0)
-  const rotosDia = prodsDia.reduce((s, p) => s + p.rotos, 0)
-  const suciosDia = prodsDia.reduce((s, p) => s + p.sucios, 0)
-  const totalHuevosAyer = prodsDiaAnterior.reduce((s, p) => s + p.total_huevos, 0)
+  const totalHuevosDia = prodsDia.reduce((s, p) => s + (p.total_huevos || 0), 0)
+  const aptosDia = prodsDia.reduce((s, p) => s + (p.aptos || 0), 0)
+  const rotosDia = prodsDia.reduce((s, p) => s + (p.rotos || 0), 0)
+  const suciosDia = prodsDia.reduce((s, p) => s + (p.sucios || 0), 0)
+  const totalHuevosAyer = prodsDiaAnterior.reduce((s, p) => s + (p.total_huevos || 0), 0)
 
   const diffAyerPct = totalHuevosAyer > 0
     ? (((totalHuevosDia - totalHuevosAyer) / totalHuevosAyer) * 100).toFixed(1)
@@ -70,10 +85,10 @@ export default function Reportes() {
 
   // Postura Hen-Day del día
   const gallinasPonedorasActivas = useMemo(() => {
-    return data.lotes
+    return (data?.lotes || [])
       .filter((l) => l.tipo_ave === 'ponedora' && l.estado === 'activo' && (esAdmin || misGalpones.includes(l.galpon_id)))
-      .reduce((s, l) => s + l.existencias, 0)
-  }, [data.lotes, esAdmin, misGalpones])
+      .reduce((s, l) => s + (Number(l.existencias) || 0), 0)
+  }, [data?.lotes, esAdmin, misGalpones])
 
   const posturaDiaPct = gallinasPonedorasActivas > 0
     ? ((totalHuevosDia / gallinasPonedorasActivas) * 100).toFixed(1)
@@ -211,11 +226,17 @@ export default function Reportes() {
   return (
     <>
       <PageHeader
-        title="Reportes de Recolección de Huevos"
+        title="Reportes de Producción"
         subtitle="Métricas consolidadas, análisis de rendimiento de postura y exportación"
+        tag="Analítica y Rendimiento Hen-Day"
+        bgImage="./images/header_reportes.jpg"
         actions={
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn btn-outline" onClick={exportarCSV}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              className="btn btn-outline"
+              style={{ color: '#ffffff', borderColor: 'rgba(255, 255, 255, 0.4)', background: 'rgba(255, 255, 255, 0.15)' }}
+              onClick={exportarCSV}
+            >
               <Download size={16} /> Exportar CSV
             </button>
             <button className="btn btn-secondary" onClick={() => window.print()}>
@@ -334,21 +355,21 @@ export default function Reportes() {
 
                       return (
                         <tr key={p.id}>
-                          <td><strong>{lote?.codigo}</strong> ({lote?.raza})</td>
-                          <td>{galponById[lote?.galpon_id]?.nombre}</td>
-                          <td style={{ textAlign: 'right' }}>{lote?.existencias.toLocaleString('es-CO')}</td>
+                          <td><strong>{lote?.codigo || p.lote_id}</strong> ({lote?.raza || 'Ponedora'})</td>
+                          <td>{galponById[lote?.galpon_id]?.nombre || '-'}</td>
+                          <td style={{ textAlign: 'right' }}>{(lote?.existencias ?? 0).toLocaleString('es-CO')}</td>
                           <td style={{ textAlign: 'right', fontWeight: 700, fontSize: '1rem' }}>
-                            {p.total_huevos.toLocaleString('es-CO')}
+                            {(p.total_huevos || 0).toLocaleString('es-CO')}
                           </td>
                           <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>
-                            <strong>{Math.floor(p.total_huevos / 30)}</strong>
+                            <strong>{Math.floor((p.total_huevos || 0) / 30)}</strong>
                           </td>
-                          <td style={{ textAlign: 'right', color: '#047857' }}>{p.aptos.toLocaleString('es-CO')}</td>
-                          <td style={{ textAlign: 'right', color: p.rotos > 0 ? 'var(--accent-red)' : 'inherit' }}>
-                            {p.rotos}
+                          <td style={{ textAlign: 'right', color: '#047857' }}>{(p.aptos || 0).toLocaleString('es-CO')}</td>
+                          <td style={{ textAlign: 'right', color: (p.rotos || 0) > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                            {p.rotos || 0}
                           </td>
-                          <td style={{ textAlign: 'right', color: p.sucios > 0 ? 'var(--accent-orange)' : 'inherit' }}>
-                            {p.sucios}
+                          <td style={{ textAlign: 'right', color: (p.sucios || 0) > 0 ? 'var(--accent-orange)' : 'inherit' }}>
+                            {p.sucios || 0}
                           </td>
                           <td style={{ textAlign: 'center' }}>
                             {posturaLote ? (
@@ -562,19 +583,19 @@ export default function Reportes() {
                   ) : (
                     rendimientoLotesMes.map((r) => (
                       <tr key={r.id}>
-                        <td><strong>{r.lote?.codigo}</strong></td>
-                        <td>{r.galpon?.nombre}</td>
-                        <td>{r.lote?.raza}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{r.total.toLocaleString('es-CO')}</td>
+                        <td><strong>{r.lote?.codigo || r.id}</strong></td>
+                        <td>{r.galpon?.nombre || '-'}</td>
+                        <td>{r.lote?.raza || '-'}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{(r.total || 0).toLocaleString('es-CO')}</td>
                         <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>
-                          <strong>{Math.floor(r.total / 30)}</strong>
+                          <strong>{Math.floor((r.total || 0) / 30)}</strong>
                         </td>
-                        <td style={{ textAlign: 'right', color: '#047857' }}>{r.aptos.toLocaleString('es-CO')}</td>
-                        <td style={{ textAlign: 'right', color: (r.rotos + r.sucios) > 0 ? 'var(--accent-red)' : 'inherit' }}>
-                          {r.rotos + r.sucios}
+                        <td style={{ textAlign: 'right', color: '#047857' }}>{(r.aptos || 0).toLocaleString('es-CO')}</td>
+                        <td style={{ textAlign: 'right', color: ((r.rotos || 0) + (r.sucios || 0)) > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                          {(r.rotos || 0) + (r.sucios || 0)}
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <span style={{ fontWeight: 600 }}>{r.pctDelTotal}%</span>
+                          <span style={{ fontWeight: 600 }}>{r.pctDelTotal || '0'}%</span>
                         </td>
                         <td style={{ textAlign: 'center' }}>
                           <Badge tone={Number(r.posturaMedia) >= 80 ? 'green' : 'gold'}>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { getDb } from '../services/db'
 import { useAuth } from '../context/AuthContext'
@@ -18,23 +18,29 @@ import {
 } from 'lucide-react'
 
 export default function Dashboard() {
-  const { user, esAdmin } = useAuth()
+  const { user, esAdmin, misGalpones: authGalpones } = useAuth()
+  const misGalpones = authGalpones || user?.galpones || ['g1', 'g2', 'g3']
   const [hoy] = useState(hoyISO())
-  const data = useMemo(() => getDb(), [])
+  const [version, setVersion] = useState(0)
+  const data = useMemo(() => getDb(), [version])
+
+  // Escuchar sincronización en tiempo real
+  useEffect(() => {
+    const handleSync = () => setVersion((v) => v + 1)
+    window.addEventListener('avicola_db_synced', handleSync)
+    window.addEventListener('storage', handleSync)
+    return () => {
+      window.removeEventListener('avicola_db_synced', handleSync)
+      window.removeEventListener('storage', handleSync)
+    }
+  }, [])
 
   const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
   const usuarioById = Object.fromEntries(data.usuarios.map((u) => [u.id, u]))
-  const misGalpones = esAdmin ? null : user.galpones || []
-
-  const lotesVisibles = data.lotes.filter(
-    (l) => esAdmin || misGalpones.includes(l.galpon_id)
-  )
   const loteById = Object.fromEntries(data.lotes.map((l) => [l.id, l]))
 
-  const prodVisible = data.produccion.filter((p) => {
-    const l = loteById[p.lote_id]
-    return l && (esAdmin || misGalpones.includes(l.galpon_id))
-  })
+  const lotesVisibles = data.lotes
+  const prodVisible = data.produccion
 
   // Recolección hoy vs ayer
   const huevosHoy = prodVisible
@@ -75,7 +81,7 @@ export default function Dashboard() {
 
   // Tareas
   const tareasVisibles = data.tareas.filter(
-    (t) => esAdmin || t.asignado_a === user.id
+    (t) => esAdmin || t.asignado_a === user?.id
   )
   const pendientes = tareasVisibles.filter(
     (t) => t.estado === 'pendiente' || t.estado === 'en_progreso'
@@ -99,52 +105,47 @@ export default function Dashboard() {
 
   return (
     <>
-      <PageHeader
-        title={`¡Hola, ${user.nombre.split(' ')[0]}!`}
-        subtitle={`${formatFecha(hoy)} · Granja en operación`}
-        actions={
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <Link to="/produccion" className="btn btn-primary btn-sm">
-              <Plus size={15} /> Recolectar
-            </Link>
-            <Link to="/reportes" className="btn btn-outline btn-sm">
-              <FileText size={15} /> Reportes
-            </Link>
+      {/* Banner Principal Agro-Tech con Imagen de Granja */}
+      <div
+        className="hero-banner"
+        style={{
+          backgroundImage: "linear-gradient(90deg, rgba(10, 38, 27, 0.95) 0%, rgba(21, 71, 52, 0.88) 55%, rgba(21, 71, 52, 0.35) 100%), url('./images/header_dashboard.jpg')"
+        }}
+      >
+        <div className="hero-banner-content">
+          <div className="hero-status-tag">
+            <span className="pulse-dot" /> Granja Avícola Coste · En Operación
           </div>
-        }
-      />
+          <h1 className="hero-title">¡Hola, {user?.nombre ? user.nombre.split(' ')[0] : 'Administrador'}!</h1>
+          <p className="hero-subtitle">
+            {formatFecha(hoy)} · Control de postura, inventario animal y sanidad en tiempo real
+          </p>
+        </div>
+        <div className="hero-banner-actions">
+          <Link to="/produccion" className="btn btn-primary">
+            <Plus size={16} /> Recolectar Huevos
+          </Link>
+          <Link to="/reportes" className="btn btn-hero-secondary">
+            <FileText size={16} /> Ver Reportes
+          </Link>
+        </div>
+      </div>
 
       {/* Botones de Acción Rápida Móvil (Quick Actions) */}
-      <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '8px', marginBottom: '14px', scrollbarWidth: 'none' }}>
-        <Link
-          to="/produccion"
-          className="btn btn-outline btn-sm"
-          style={{ borderRadius: '99px', padding: '8px 14px', background: '#fff', flexShrink: 0 }}
-        >
-          <Egg size={15} style={{ color: 'var(--primary)' }} /> + Recolección
+      <div className="quick-actions-bar">
+        <Link to="/produccion" className="quick-action-chip chip-green">
+          <Egg size={15} /> + Recolección
         </Link>
         {esAdmin && (
-          <Link
-            to="/inventario"
-            className="btn btn-outline btn-sm"
-            style={{ borderRadius: '99px', padding: '8px 14px', background: '#fff', flexShrink: 0 }}
-          >
-            <Bird size={15} style={{ color: 'var(--accent-gold)' }} /> + Nuevo Lote
+          <Link to="/inventario" className="quick-action-chip chip-gold">
+            <Bird size={15} /> + Nuevo Lote
           </Link>
         )}
-        <Link
-          to="/inventario"
-          className="btn btn-outline btn-sm"
-          style={{ borderRadius: '99px', padding: '8px 14px', background: '#fff', flexShrink: 0 }}
-        >
-          <Skull size={15} style={{ color: 'var(--accent-red)' }} /> Reportar Baja
+        <Link to="/inventario" className="quick-action-chip chip-red">
+          <Skull size={15} /> Reportar Baja
         </Link>
-        <Link
-          to="/tareas"
-          className="btn btn-outline btn-sm"
-          style={{ borderRadius: '99px', padding: '8px 14px', background: '#fff', flexShrink: 0 }}
-        >
-          <CheckSquare size={15} style={{ color: 'var(--accent-blue)' }} /> Ver Tareas ({pendientes.length})
+        <Link to="/tareas" className="quick-action-chip chip-blue">
+          <CheckSquare size={15} /> Tareas ({pendientes.length})
         </Link>
       </div>
 

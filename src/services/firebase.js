@@ -118,11 +118,24 @@ export function onFirebaseAuthStateChanged(callback) {
 /**
  * Utilidades opcionales para sincronización con Firestore
  */
+function sanitizeData(obj) {
+  if (obj === null || typeof obj !== 'object') return obj
+  if (Array.isArray(obj)) return obj.map(sanitizeData).filter((x) => x !== undefined)
+  const clean = {}
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      clean[k] = sanitizeData(v)
+    }
+  }
+  return clean
+}
+
 export async function syncDocToFirestore(coleccion, id, datos) {
-  if (!firestore) return null
+  if (!firestore || !id) return null
   try {
-    const docRef = doc(firestore, coleccion, id)
-    await setDoc(docRef, { ...datos, updatedAt: serverTimestamp() }, { merge: true })
+    const cleanDatos = sanitizeData(datos)
+    const docRef = doc(firestore, coleccion, String(id))
+    await setDoc(docRef, { ...cleanDatos, updatedAt: serverTimestamp() }, { merge: true })
     return true
   } catch (err) {
     console.warn(`Aviso Firestore (${coleccion}/${id}):`, err.message)

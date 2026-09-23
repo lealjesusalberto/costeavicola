@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { getDb, insert, update, remove } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, Modal, Field, Badge, EmptyState, StatCard } from '../components/ui'
@@ -41,6 +41,17 @@ export default function Tareas() {
   const { user, esAdmin } = useAuth()
   const [version, setVersion] = useState(0)
   const data = useMemo(() => getDb(), [version])
+
+  // Escuchar sincronización en tiempo real
+  useEffect(() => {
+    const handleSync = () => setVersion((v) => v + 1)
+    window.addEventListener('avicola_db_synced', handleSync)
+    window.addEventListener('storage', handleSync)
+    return () => {
+      window.removeEventListener('avicola_db_synced', handleSync)
+      window.removeEventListener('storage', handleSync)
+    }
+  }, [])
 
   const [fEstado, setFEstado] = useState('')
   const [fAsignado, setFAsignado] = useState('')
@@ -158,9 +169,11 @@ export default function Tareas() {
         title={esAdmin ? 'Gestión de Tareas' : 'Mis Tareas'}
         subtitle={
           esAdmin
-            ? 'Labores operativas de la granja (alimentación, vacunación, limpieza)'
+            ? 'Labores operativas de la granja (alimentación, vacunación, sanidad y limpieza)'
             : 'Actividades programadas para hoy'
         }
+        tag="Operaciones y Bioseguridad"
+        bgImage="./images/header_tareas.jpg"
         actions={
           esAdmin && (
             <button className="btn btn-primary" onClick={abrirNueva}>
