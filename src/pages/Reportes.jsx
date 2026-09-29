@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react'
 import { getDb } from '../services/db'
 import { useAuth } from '../context/AuthContext'
-import { PageHeader, StatCard, Badge, EmptyState } from '../components/ui'
+import { PageHeader, StatCard, Badge, EmptyState, DateRangeFilter } from '../components/ui'
 import { hoyISO, isoRelativo, formatFecha } from '../utils/format'
 import {
   FileText,
@@ -33,10 +33,12 @@ export default function Reportes() {
     }
   }, [])
 
-  const [tab, setTab] = useState('diario') // 'diario' | 'semanal' | 'mensual'
+  const [tab, setTab] = useState('diario') // 'diario' | 'semanal' | 'mensual' | 'rango'
   const [fechaDiaria, setFechaDiaria] = useState(hoyISO())
   const [fechaSemanal, setFechaSemanal] = useState(hoyISO())
   const [mesSeleccionado, setMesSeleccionado] = useState(hoyISO().slice(0, 7))
+  const [rangoDesde, setRangoDesde] = useState(isoRelativo(14))
+  const [rangoHasta, setRangoHasta] = useState(hoyISO())
 
   const galponById = useMemo(
     () => Object.fromEntries((data?.galpones || []).map((g) => [g.id, g])),
@@ -166,6 +168,61 @@ export default function Reportes() {
   }, [prodsMes, loteById, galponById, totalMes])
 
   /* -------------------------------------------------------------
+   * REPORTE RANGO PERSONALIZADO (Desde - Hasta)
+   * ----------------------------------------------------------- */
+  const prodsRango = useMemo(() => {
+    return produccionesPermitidas.filter((p) => {
+      if (rangoDesde && p.fecha < rangoDesde) return false
+      if (rangoHasta && p.fecha > rangoHasta) return false
+      return true
+    })
+  }, [produccionesPermitidas, rangoDesde, rangoHasta])
+
+  const totalHuevosRango = prodsRango.reduce((s, p) => s + (p.total_huevos || 0), 0)
+  const aptosRango = prodsRango.reduce((s, p) => s + (p.aptos || 0), 0)
+  const rotosRango = prodsRango.reduce((s, p) => s + (p.rotos || 0), 0)
+  const suciosRango = prodsRango.reduce((s, p) => s + (p.sucios || 0), 0)
+  const cubetasRango = Math.floor(totalHuevosRango / 30)
+  const pctAptosRango = totalHuevosRango > 0 ? Math.round((aptosRango / totalHuevosRango) * 100) : 0
+
+  const diasEnRango = useMemo(() => {
+    const mapa = {}
+    prodsRango.forEach((p) => {
+      if (!mapa[p.fecha]) {
+        mapa[p.fecha] = { fecha: p.fecha, total: 0, aptos: 0, rotos: 0, sucios: 0, count: 0 }
+      }
+      mapa[p.fecha].total += p.total_huevos || 0
+      mapa[p.fecha].aptos += p.aptos || 0
+      mapa[p.fecha].rotos += p.rotos || 0
+      mapa[p.fecha].sucios += p.sucios || 0
+      mapa[p.fecha].count += 1
+    })
+    return Object.values(mapa).sort((a, b) => b.fecha.localeCompare(a.fecha))
+  }, [prodsRango])
+
+  const rendimientoLotesRango = useMemo(() => {
+    const agrupado = {}
+    prodsRango.forEach((p) => {
+      if (!agrupado[p.lote_id]) {
+        agrupado[p.lote_id] = { total: 0, aptos: 0, rotos: 0, sucios: 0, count: 0 }
+      }
+      agrupado[p.lote_id].total += p.total_huevos || 0
+      agrupado[p.lote_id].aptos += p.aptos || 0
+      agrupado[p.lote_id].rotos += p.rotos || 0
+      agrupado[p.lote_id].sucios += p.sucios || 0
+      agrupado[p.lote_id].count += 1
+    })
+    return Object.entries(agrupado)
+      .map(([id, val]) => {
+        const lote = loteById[id]
+        const galpon = galponById[lote?.galpon_id]
+        const pctDelTotal = totalHuevosRango > 0 ? ((val.total / totalHuevosRango) * 100).toFixed(1) : '0'
+        return { id, lote, galpon, ...val, pctDelTotal }
+      })
+      .sort((a, b) => b.total - a.total)
+  }, [prodsRango, loteById, galponById, totalHuevosRango])
+
+  /* -------------------------------------------------------------
    * EXPORTAR CSV
    * ----------------------------------------------------------- */
   function exportarCSV() {
@@ -193,6 +250,19 @@ export default function Reportes() {
       filas = [['Fecha', 'Total Huevos', 'Aptos', 'Mermas', 'Panales (30u)', '% Postura']]
       diasSemana.forEach((d) => {
         filas.push([d.fecha, d.total, d.aptos, d.mermas, d.cubetas, `${d.postura}%`])
+      })
+    } else if (tab === 'rango') {
+      nombreArchivo = `reporte_rango_${rangoDesde || 'inicio'}_al_${rangoHasta || 'hoy'}.csv`
+      filas = [['Fecha', 'Total Huevos', 'Aptos', 'Rotos + Sucios', 'Panales (30u)', '% Aptos']]
+      diasEnRango.forEach((d) => {
+        filas.push([
+          formatFecha(d.fecha),
+          d.total,
+          d.aptos,
+          d.rotos + d.sucios,
+          Math.floor(d.total / 30),
+          d.total > 0 ? `${Math.round((d.aptos / d.total) * 100)}%` : '0%'
+        ])
       })
     } else {
       filas = [
@@ -264,6 +334,12 @@ export default function Reportes() {
           onClick={() => setTab('mensual')}
         >
           <TrendingUp size={18} /> Reporte Mensual Consolidado
+        </button>
+        <button
+          className={`tab-btn ${tab === 'rango' ? 'active' : ''}`}
+          onClick={() => setTab('rango')}
+        >
+          <Calendar size={18} /> Rango Desde - Hasta
         </button>
       </div>
 
@@ -601,6 +677,156 @@ export default function Reportes() {
                           <Badge tone={Number(r.posturaMedia) >= 80 ? 'green' : 'gold'}>
                             {r.posturaMedia}%
                           </Badge>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== REPORTE RANGO PERSONALIZADO ==================== */}
+      {tab === 'rango' && (
+        <>
+          <DateRangeFilter
+            fechaDesde={rangoDesde}
+            setFechaDesde={setRangoDesde}
+            fechaHasta={rangoHasta}
+            setFechaHasta={setRangoHasta}
+            totalMatches={prodsRango.length}
+            label="Seleccionar Rango de Fechas en el Calendario"
+            onReset={() => {
+              setRangoDesde('')
+              setRangoHasta('')
+            }}
+          />
+
+          <div className="stat-grid">
+            <StatCard
+              label="Huevos en el Rango"
+              value={`${totalHuevosRango.toLocaleString('es-CO')} u.`}
+              hint={`${prodsRango.length} recolecciones`}
+              tone="green"
+              icon={Egg}
+            />
+            <StatCard
+              label="Panales / Cubetas (30u)"
+              value={`${cubetasRango} cubetas`}
+              hint={`Sobrante: ${totalHuevosRango % 30} unidades`}
+              tone="gold"
+              icon={Layers}
+            />
+            <StatCard
+              label="% Huevos Aptos"
+              value={`${pctAptosRango}%`}
+              hint={`Comerciales: ${aptosRango.toLocaleString('es-CO')}`}
+              tone="blue"
+              icon={CheckCircle}
+            />
+            <StatCard
+              label="Mermas (Rotos / Sucios)"
+              value={`${(rotosRango + suciosRango).toLocaleString('es-CO')} u.`}
+              hint={`Rotos: ${rotosRango} · Sucios: ${suciosRango}`}
+              tone="red"
+              icon={AlertCircle}
+            />
+          </div>
+
+          {/* Desglose Diario en el Rango */}
+          <div className="card" style={{ marginBottom: '20px', padding: '20px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+              <h3>Desglose Diario de Producción en el Rango</h3>
+              <span className="badge badge-gray">{diasEnRango.length} días con registros</span>
+            </div>
+
+            <div className="table-responsive">
+              <table className="table" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th style={{ textAlign: 'right' }}>Total Huevos</th>
+                    <th style={{ textAlign: 'right' }}>Cubetas (30u)</th>
+                    <th style={{ textAlign: 'right' }}>Aptos</th>
+                    <th style={{ textAlign: 'right' }}>Mermas</th>
+                    <th style={{ textAlign: 'right' }}>% Aptos</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {diasEnRango.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ textAlign: 'center', padding: '28px' }}>
+                        <EmptyState>No hay recolecciones en el rango de fechas seleccionado.</EmptyState>
+                      </td>
+                    </tr>
+                  ) : (
+                    diasEnRango.map((d) => {
+                      const cub = Math.floor(d.total / 30)
+                      const pct = d.total > 0 ? Math.round((d.aptos / d.total) * 100) : 0
+                      const mermas = d.rotos + d.sucios
+                      return (
+                        <tr key={d.fecha}>
+                          <td><strong>{formatFecha(d.fecha)}</strong></td>
+                          <td style={{ textAlign: 'right', fontWeight: 700 }}>{d.total.toLocaleString('es-CO')}</td>
+                          <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}><strong>{cub}</strong></td>
+                          <td style={{ textAlign: 'right', color: '#047857' }}>{d.aptos.toLocaleString('es-CO')}</td>
+                          <td style={{ textAlign: 'right', color: mermas > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                            {mermas}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <Badge tone={pct >= 95 ? 'green' : pct >= 90 ? 'gold' : 'red'}>
+                              {pct}%
+                            </Badge>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Rendimiento por Lote en el Rango */}
+          <div className="card" style={{ padding: '20px' }}>
+            <h3 style={{ marginBottom: '14px' }}>Rendimiento por Lote en el Rango</h3>
+            <div className="table-responsive">
+              <table className="table" style={{ width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th>Lote</th>
+                    <th>Galpón</th>
+                    <th style={{ textAlign: 'right' }}>Huevos</th>
+                    <th style={{ textAlign: 'right' }}>Cubetas</th>
+                    <th style={{ textAlign: 'right' }}>Aptos</th>
+                    <th style={{ textAlign: 'right' }}>Mermas</th>
+                    <th style={{ textAlign: 'right' }}>% del Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rendimientoLotesRango.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: '28px' }}>
+                        <EmptyState>No hay datos de lotes para este rango.</EmptyState>
+                      </td>
+                    </tr>
+                  ) : (
+                    rendimientoLotesRango.map((r) => (
+                      <tr key={r.id}>
+                        <td><strong>{r.lote?.codigo || r.id}</strong></td>
+                        <td>{r.galpon?.nombre || '-'}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{(r.total || 0).toLocaleString('es-CO')}</td>
+                        <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>
+                          <strong>{Math.floor((r.total || 0) / 30)}</strong>
+                        </td>
+                        <td style={{ textAlign: 'right', color: '#047857' }}>{(r.aptos || 0).toLocaleString('es-CO')}</td>
+                        <td style={{ textAlign: 'right', color: ((r.rotos || 0) + (r.sucios || 0)) > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                          {(r.rotos || 0) + (r.sucios || 0)}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <span style={{ fontWeight: 600 }}>{r.pctDelTotal || '0'}%</span>
                         </td>
                       </tr>
                     ))

@@ -14,7 +14,8 @@ import {
   FileText,
   AlertTriangle,
   ArrowRight,
-  Plus
+  Plus,
+  Syringe
 } from 'lucide-react'
 
 export default function Dashboard() {
@@ -136,6 +137,9 @@ export default function Dashboard() {
         <Link to="/produccion" className="quick-action-chip chip-green">
           <Egg size={15} /> + Recolección
         </Link>
+        <Link to="/vacunacion" className="quick-action-chip chip-blue">
+          <Syringe size={15} /> + Vacunación Torres
+        </Link>
         {esAdmin && (
           <Link to="/inventario" className="quick-action-chip chip-gold">
             <Bird size={15} /> + Nuevo Lote
@@ -144,7 +148,7 @@ export default function Dashboard() {
         <Link to="/inventario" className="quick-action-chip chip-red">
           <Skull size={15} /> Reportar Baja
         </Link>
-        <Link to="/tareas" className="quick-action-chip chip-blue">
+        <Link to="/tareas" className="quick-action-chip chip-gold">
           <CheckSquare size={15} /> Tareas ({pendientes.length})
         </Link>
       </div>
@@ -283,6 +287,55 @@ export default function Dashboard() {
             ))
           )}
         </div>
+      </div>
+
+      {/* Sección de Vacunaciones Realizadas en Torres */}
+      <div className="card" style={{ marginTop: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Syringe size={18} style={{ color: 'var(--primary)' }} />
+            <h2 style={{ fontSize: '1.05rem', margin: 0 }}>Sanidad: Tarjetas de Vacunación en Torres</h2>
+          </div>
+          <Link to="/vacunacion" className="btn btn-outline btn-sm">
+            Ver todas las tarjetas ({(data.vacunaciones || []).length}) <ArrowRight size={13} />
+          </Link>
+        </div>
+
+        {(data.vacunaciones || []).length === 0 ? (
+          <EmptyState>No hay registros de vacunación en las torres aún.</EmptyState>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '12px' }}>
+            {(data.vacunaciones || []).slice(0, 3).map((v) => (
+              <div
+                key={v.id}
+                style={{
+                  background: 'var(--surface-secondary)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span className="vacuna-torre-badge" style={{ fontSize: '0.78rem', padding: '3px 8px' }}>
+                    🗼 {v.torre}
+                  </span>
+                  <Badge tone="green">✓ Realizada</Badge>
+                </div>
+                <strong style={{ fontSize: '0.92rem', color: 'var(--text-primary)' }}>{v.vacuna_nombre}</strong>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  {Number(v.dosis_aves).toLocaleString('es-CO')} aves · {v.via_administracion}
+                </div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  Aplicado: <strong>{formatFecha(v.fecha_aplicacion)}</strong>
+                  {v.fecha_proxima_dosis ? ` · Refuerzo: ${formatFecha(v.fecha_proxima_dosis)}` : ''}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </>
   )

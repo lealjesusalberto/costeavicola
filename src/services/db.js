@@ -28,6 +28,11 @@ export function getDb() {
     localStorage.setItem(DB_KEY, JSON.stringify(db))
     return db
   }
+  // Garantizar colecciones requeridas
+  if (!Array.isArray(db.vacunaciones)) {
+    db.vacunaciones = copiaSemilla().vacunaciones || []
+    localStorage.setItem(DB_KEY, JSON.stringify(db))
+  }
   const admin = db.usuarios?.find((u) => u.rol === 'admin' || u.id === 'u_admin')
   if (admin && (admin.email !== 'costeavicola@admin.com' || admin.password !== 'coste123')) {
     admin.email = 'costeavicola@admin.com'
@@ -122,7 +127,7 @@ export function remove(coleccion, id) {
  */
 export async function syncFromFirestore() {
   if (!firestore) return false
-  const colecciones = ['lotes', 'produccion', 'movimientos', 'tareas', 'galpones']
+  const colecciones = ['lotes', 'produccion', 'movimientos', 'tareas', 'galpones', 'vacunaciones']
   let hayCambios = false
   const db = getDb()
 

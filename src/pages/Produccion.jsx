@@ -1,9 +1,9 @@
 import { useMemo, useState, useEffect } from 'react'
 import { getDb, insert, update, remove } from '../services/db'
 import { useAuth } from '../context/AuthContext'
-import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast } from '../components/ui'
+import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast, DateRangeFilter } from '../components/ui'
 import { hoyISO, formatFecha } from '../utils/format'
-import { Egg, Layers, CheckCircle, AlertTriangle, Plus, Filter, Trash2, Edit2, Clock } from 'lucide-react'
+import { Egg, Layers, CheckCircle, AlertTriangle, Plus, Filter, Trash2, Edit2, Clock, Calendar } from 'lucide-react'
 
 const FORM_VACIO = {
   lote_id: '',
@@ -22,7 +22,8 @@ export default function Produccion() {
   const [version, setVersion] = useState(0)
   const data = useMemo(() => getDb(), [version])
 
-  const [fFecha, setFFecha] = useState('')
+  const [fFechaDesde, setFFechaDesde] = useState('')
+  const [fFechaHasta, setFFechaHasta] = useState('')
   const [fLote, setFLote] = useState('')
   const [modalAbierto, setModalAbierto] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
@@ -55,13 +56,21 @@ export default function Produccion() {
 
   const registros = [...data.produccion]
     .filter((p) => {
-      if (fFecha && p.fecha !== fFecha) return false
+      if (fFechaDesde && p.fecha < fFechaDesde) return false
+      if (fFechaHasta && p.fecha > fFechaHasta) return false
       if (fLote && p.lote_id !== fLote) return false
       return true
     })
     .sort(
       (a, b) => b.fecha.localeCompare(a.fecha) || (b.created_at || '').localeCompare(a.created_at || '')
     )
+
+  // Resumen del rango filtrado
+  const hayFiltroRango = Boolean(fFechaDesde || fFechaHasta)
+  const totalRangoHuevos = registros.reduce((s, p) => s + (Number(p.total_huevos) || 0), 0)
+  const totalRangoCubetas = Math.floor(totalRangoHuevos / 30)
+  const totalRangoAptos = registros.reduce((s, p) => s + (Number(p.aptos) || 0), 0)
+  const pctAptosRango = totalRangoHuevos > 0 ? Math.round((totalRangoAptos / totalRangoHuevos) * 100) : 0
 
   // Métricas rápidas de hoy
   const hoyStr = hoyISO()
@@ -222,23 +231,26 @@ export default function Produccion() {
         />
       </div>
 
-      {/* Filtros horizontales */}
-      <div className="card" style={{ marginBottom: '16px', padding: '12px 16px' }}>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-            <Filter size={15} /> <strong>Filtros:</strong>
-          </div>
-          <input
-            type="date"
-            value={fFecha}
-            onChange={(e) => setFFecha(e.target.value)}
-            max={hoyISO()}
-            style={{ width: 'auto', padding: '7px 10px', fontSize: '0.85rem' }}
-          />
+      {/* Filtro por Rango de Fechas en el Calendario */}
+      <DateRangeFilter
+        fechaDesde={fFechaDesde}
+        setFechaDesde={setFFechaDesde}
+        fechaHasta={fFechaHasta}
+        setFechaHasta={setFFechaHasta}
+        totalMatches={registros.length}
+        label="Filtro de Recolección por Fechas (Desde - Hasta)"
+        onReset={() => {
+          setFFechaDesde('')
+          setFFechaHasta('')
+          setFLote('')
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 180px' }}>
+          <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Lote:</span>
           <select
             value={fLote}
             onChange={(e) => setFLote(e.target.value)}
-            style={{ width: 'auto', padding: '7px 10px', fontSize: '0.85rem' }}
+            style={{ flex: 1, padding: '7px 10px', fontSize: '0.84rem' }}
           >
             <option value="">Todos los lotes</option>
             {data.lotes
@@ -249,19 +261,46 @@ export default function Produccion() {
                 </option>
               ))}
           </select>
-          {(fFecha || fLote) && (
-            <button
-              className="btn btn-outline btn-sm"
-              onClick={() => {
-                setFFecha('')
-                setFLote('')
-              }}
-            >
-              Limpiar
-            </button>
-          )}
         </div>
-      </div>
+      </DateRangeFilter>
+
+      {/* Banner de consolidado cuando se filtra por rango de fechas */}
+      {hayFiltroRango && registros.length > 0 && (
+        <div
+          className="card"
+          style={{
+            marginBottom: '14px',
+            padding: '12px 16px',
+            background: 'linear-gradient(135deg, rgba(21, 71, 52, 0.06) 0%, rgba(34, 197, 94, 0.1) 100%)',
+            border: '1px solid var(--primary-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.04em' }}>
+              Consolidado del Rango Seleccionado
+            </div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--primary)' }}>
+              {totalRangoHuevos.toLocaleString('es-CO')} huevos{' '}
+              <span style={{ fontSize: '0.9rem', fontWeight: 500, color: 'var(--text-secondary)' }}>
+                ({totalRangoCubetas} cubetas completas)
+              </span>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <span className="badge badge-green" style={{ fontSize: '0.8rem', padding: '4px 9px' }}>
+              ✓ {totalRangoAptos.toLocaleString('es-CO')} aptos ({pctAptosRango}%)
+            </span>
+            <span className="badge badge-gold" style={{ fontSize: '0.8rem', padding: '4px 9px' }}>
+              {registros.length} recolecciones
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Lista Móvil Estilo App Cards */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

@@ -8,6 +8,7 @@ import Inventario from './pages/Inventario'
 import Reportes from './pages/Reportes'
 import Tareas from './pages/Tareas'
 import Usuarios from './pages/Usuarios'
+import Vacunacion from './pages/Vacunacion'
 
 export default function App() {
   return (
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="/" element={<Dashboard />} />
         <Route path="/produccion" element={<Produccion />} />
         <Route path="/inventario" element={<Inventario />} />
+        <Route path="/vacunacion" element={<Vacunacion />} />
         <Route path="/reportes" element={<Reportes />} />
         <Route path="/tareas" element={<Tareas />} />
         <Route

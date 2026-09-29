@@ -11,13 +11,15 @@ import {
   LogOut,
   CheckCircle2,
   AlertCircle,
-  Smartphone
+  Smartphone,
+  Syringe
 } from 'lucide-react'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: Home },
   { to: '/produccion', label: 'Huevos', icon: Egg },
   { to: '/inventario', label: 'Aves', icon: Bird },
+  { to: '/vacunacion', label: 'Vacunación', icon: Syringe },
   { to: '/reportes', label: 'Reportes', icon: BarChart3 },
   { to: '/tareas', label: 'Tareas', icon: CheckSquare },
   { to: '/usuarios', label: 'Usuarios', icon: Users, roles: ['admin'], desktopOnly: true }

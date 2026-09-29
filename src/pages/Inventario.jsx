@@ -1,7 +1,8 @@
 import { useMemo, useState, useEffect } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { getDb, insert, update, remove } from '../services/db'
 import { useAuth } from '../context/AuthContext'
-import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast } from '../components/ui'
+import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast, DateRangeFilter } from '../components/ui'
 import { hoyISO, formatFecha, formatFechaHora, edadSemanas } from '../utils/format'
 import {
   Bird,
@@ -14,7 +15,11 @@ import {
   TrendingDown,
   Layers,
   Edit2,
-  Trash2
+  Trash2,
+  Syringe,
+  FileText,
+  CheckCircle2,
+  ArrowRight
 } from 'lucide-react'
 
 const TIPO_TONE = {
@@ -60,7 +65,10 @@ export default function Inventario() {
   const [modalGalpon, setModalGalpon] = useState(null)
   const [errorForm, setErrorForm] = useState('')
   const [fLoteDeceso, setFLoteDeceso] = useState('')
+  const [fDecesoDesde, setFDecesoDesde] = useState('')
+  const [fDecesoHasta, setFDecesoHasta] = useState('')
   const [toastMsg, setToastMsg] = useState('')
+  const nav = useNavigate()
 
   const bump = () => setVersion((v) => v + 1)
 
@@ -86,7 +94,12 @@ export default function Inventario() {
     )
 
   const decesos = movsOrdenados.filter((m) => m.tipo === 'mortalidad')
-  const decesosFiltrados = decesos.filter((m) => !fLoteDeceso || m.lote_id === fLoteDeceso)
+  const decesosFiltrados = decesos.filter((m) => {
+    if (fLoteDeceso && m.lote_id !== fLoteDeceso) return false
+    if (fDecesoDesde && m.fecha < fDecesoDesde) return false
+    if (fDecesoHasta && m.fecha > fDecesoHasta) return false
+    return true
+  })
 
   function mortalidadPct(lote) {
     const muertes = data.movimientos
@@ -229,6 +242,13 @@ export default function Inventario() {
             >
               <Skull size={15} /> + Deceso
             </button>
+            <Link
+              to="/vacunacion"
+              className="btn btn-outline btn-sm"
+              style={{ borderColor: 'rgba(255, 255, 255, 0.4)', color: '#ffffff', background: 'rgba(16, 185, 129, 0.28)' }}
+            >
+              <Syringe size={15} /> Vacunación Torres
+            </Link>
             <button className="btn btn-primary btn-sm" onClick={() => setModalLote({})}>
               <Plus size={15} /> + Nuevo Lote
             </button>
@@ -245,10 +265,16 @@ export default function Inventario() {
           <Bird size={16} /> Lotes ({lotesFiltrados.length})
         </button>
         <button
+          className={`tab-btn ${tab === 'vacunacion' ? 'active' : ''}`}
+          onClick={() => setTab('vacunacion')}
+        >
+          <Syringe size={16} /> Vacunación Torres ({(data?.vacunaciones || []).length})
+        </button>
+        <button
           className={`tab-btn ${tab === 'decesos' ? 'active' : ''}`}
           onClick={() => setTab('decesos')}
         >
-          <Skull size={16} /> Decesos ({decesos.length})
+          <Skull size={16} /> Decesos ({decesosFiltrados.length})
         </button>
         <button
           className={`tab-btn ${tab === 'galpones' ? 'active' : ''}`}
@@ -377,6 +403,121 @@ export default function Inventario() {
         </>
       )}
 
+      {/* ==================== TAB VACUNACIÓN TORRES ==================== */}
+      {tab === 'vacunacion' && (
+        <>
+          <div className="stat-grid">
+            <StatCard
+              label="Vacunaciones Realizadas"
+              value={(data.vacunaciones || []).length}
+              hint="Tarjetas registradas"
+              tone="green"
+              icon={Syringe}
+            />
+            <StatCard
+              label="Aves Inmunizadas"
+              value={(data.vacunaciones || []).reduce((s, v) => s + (Number(v.dosis_aves) || 0), 0).toLocaleString('es-CO')}
+              hint="Dosis acumuladas en torres"
+              tone="blue"
+              icon={Bird}
+            />
+            <StatCard
+              label="Torres Inmunizadas"
+              value={`${new Set((data.vacunaciones || []).map((v) => v.torre).filter(Boolean)).size} torres`}
+              hint="Cobertura de postura"
+              tone="gold"
+              icon={Layers}
+            />
+          </div>
+
+          <div
+            className="card"
+            style={{
+              marginBottom: '16px',
+              padding: '16px',
+              background: 'linear-gradient(135deg, rgba(21, 71, 52, 0.08) 0%, rgba(34, 197, 94, 0.14) 100%)',
+              border: '1px solid var(--primary-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}
+          >
+            <div>
+              <strong style={{ fontSize: '1rem', color: 'var(--primary)' }}>
+                Tarjetas Sanitarias de Vacunación en Torres
+              </strong>
+              <p className="muted" style={{ fontSize: '0.82rem', marginTop: '2px' }}>
+                Registro y certificación de biológicos aplicados por torre de gallinas
+              </p>
+            </div>
+            <Link to="/vacunacion" className="btn btn-primary btn-sm">
+              <Syringe size={15} /> Administrar Vacunación y Tarjetas <ArrowRight size={14} />
+            </Link>
+          </div>
+
+          {/* Tarjetas de Vacunación Realizada */}
+          {(data.vacunaciones || []).length === 0 ? (
+            <div className="card" style={{ textAlign: 'center', padding: '36px 16px' }}>
+              <EmptyState>
+                <p>No hay tarjetas de vacunación registradas aún.</p>
+                <Link to="/vacunacion" className="btn btn-primary" style={{ marginTop: '12px' }}>
+                  + Realizar Primera Vacunación a Torre
+                </Link>
+              </EmptyState>
+            </div>
+          ) : (
+            <div className="vacuna-card-grid">
+              {(data.vacunaciones || []).map((v) => (
+                <div key={v.id} className="vacuna-card">
+                  <div>
+                    <div className="vacuna-card-header">
+                      <span className="vacuna-folio">{v.codigo || 'TARJ-VAC'}</span>
+                      <span className="vacuna-torre-badge">
+                        <span>🗼</span> {v.torre}
+                      </span>
+                    </div>
+
+                    <h3 className="vacuna-card-title">{v.vacuna_nombre}</h3>
+                    <p className="vacuna-card-subtitle">{v.enfermedad}</p>
+
+                    <div className="vacuna-meta-grid">
+                      <div className="vacuna-meta-item">
+                        <span className="vacuna-meta-label">Aves Inmunizadas</span>
+                        <span className="vacuna-meta-val" style={{ color: '#047857' }}>
+                          {Number(v.dosis_aves).toLocaleString('es-CO')} aves
+                        </span>
+                      </div>
+                      <div className="vacuna-meta-item">
+                        <span className="vacuna-meta-label">Fecha Aplicación</span>
+                        <span className="vacuna-meta-val">📅 {formatFecha(v.fecha_aplicacion)}</span>
+                      </div>
+                      <div className="vacuna-meta-item" style={{ gridColumn: 'span 2' }}>
+                        <span className="vacuna-meta-label">Vía & Laboratorio</span>
+                        <span className="vacuna-meta-val" style={{ fontSize: '0.76rem' }}>
+                          {v.via_administracion} · 🧪 {v.laboratorio}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="vacuna-card-footer">
+                    <Link
+                      to="/vacunacion"
+                      className="btn btn-outline btn-sm"
+                      style={{ fontSize: '0.78rem', width: '100%', justifyContent: 'center' }}
+                    >
+                      <FileText size={14} /> Ver Tarjeta Sanitaria Oficial
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
       {/* ==================== TAB DECESOS ==================== */}
       {tab === 'decesos' && (
         <>
@@ -390,20 +531,51 @@ export default function Inventario() {
             />
             <StatCard
               label="Eventos Registrados"
-              value={decesos.length}
-              hint="Bitácora de bajas"
+              value={decesosFiltrados.length}
+              hint="Bitácora de bajas filtrada"
               tone="gold"
               icon={AlertTriangle}
             />
           </div>
 
+          {/* Filtro por Rango de Fecha en Calendario para Bajas */}
+          <DateRangeFilter
+            fechaDesde={fDecesoDesde}
+            setFechaDesde={setFDecesoDesde}
+            fechaHasta={fDecesoHasta}
+            setFechaHasta={setFDecesoHasta}
+            totalMatches={decesosFiltrados.length}
+            label="Filtro de Decesos por Fechas (Desde - Hasta)"
+            onReset={() => {
+              setFDecesoDesde('')
+              setFDecesoHasta('')
+              setFLoteDeceso('')
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: '1 1 180px' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>Lote:</span>
+              <select
+                value={fLoteDeceso}
+                onChange={(e) => setFLoteDeceso(e.target.value)}
+                style={{ flex: 1, padding: '7px 10px', fontSize: '0.84rem' }}
+              >
+                <option value="">Todos los lotes</option>
+                {data.lotes.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.codigo} ({galponById[l.galpon_id]?.nombre || 'Galpón'})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </DateRangeFilter>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {decesos.length === 0 ? (
+            {decesosFiltrados.length === 0 ? (
               <div className="card" style={{ textAlign: 'center', padding: '36px 16px' }}>
-                <EmptyState>No hay bajas registradas en la granja.</EmptyState>
+                <EmptyState>No hay bajas registradas con estos filtros de fecha o lote.</EmptyState>
               </div>
             ) : (
-              decesos.map((m) => {
+              decesosFiltrados.map((m) => {
                 const lote = data.lotes.find((l) => l.id === m.lote_id)
                 return (
                   <div key={m.id} className="card" style={{ padding: '14px 16px' }}>

@@ -21,5 +21,51 @@
   "lotes": [],
   "produccion": [],
   "movimientos": [],
-  "tareas": []
+  "tareas": [],
+  "vacunaciones": [
+    {
+      "id": "vac_1",
+      "codigo": "TARJ-VAC-001",
+      "vacuna_nombre": "Newcastle (Cepa LaSota)",
+      "enfermedad": "Enfermedad de Newcastle",
+      "torre": "Torre 1",
+      "galpon_id": "g1",
+      "lote_id": "",
+      "dosis_aves": 2450,
+      "dosis_unidad": "1 dosis/ave (1000 ds/frasco)",
+      "via_administracion": "Agua de bebida",
+      "fecha_aplicacion": "2026-09-20",
+      "fecha_proxima_dosis": "2026-11-20",
+      "laboratorio": "Boehringer Ingelheim",
+      "lote_biologico": "BI-NC-8842",
+      "registro_sanitario": "ICA-14892-MV",
+      "responsable": "Dr. Carlos Méndez (Médico Veterinario)",
+      "estado": "realizada",
+      "edad_semanas": 18,
+      "observaciones": "Aplicación matutina en Torre 1 con estabilizador de agua y colorante azul. 100% de aves inmunizadas sin reacciones adversas.",
+      "created_at": "2026-09-20T08:30:00.000Z"
+    },
+    {
+      "id": "vac_2",
+      "codigo": "TARJ-VAC-002",
+      "vacuna_nombre": "Bronquitis Infecciosa (Ma5 + Clone 30)",
+      "enfermedad": "Bronquitis Infecciosa Aviar",
+      "torre": "Torre 2",
+      "galpon_id": "g1",
+      "lote_id": "",
+      "dosis_aves": 2500,
+      "dosis_unidad": "1 gota ocular",
+      "via_administracion": "Ocular / Gota en el ojo",
+      "fecha_aplicacion": "2026-09-25",
+      "fecha_proxima_dosis": "2026-12-15",
+      "laboratorio": "MSD Animal Health",
+      "lote_biologico": "MSD-BR-5521",
+      "registro_sanitario": "ICA-09941-MV",
+      "responsable": "Administrador Avícola Coste",
+      "estado": "realizada",
+      "edad_semanas": 20,
+      "observaciones": "Vacunación completa en Torre 2. Chequeo de gota en ojo realizado por muestreo. Excelente tolerancia.",
+      "created_at": "2026-09-25T09:15:00.000Z"
+    }
+  ]
 }
