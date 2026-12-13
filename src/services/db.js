@@ -209,22 +209,27 @@ export async function syncFromFirestore() {
     try {
       const snapshot = await getDocs(collection(firestore, col))
       if (!snapshot.empty) {
-        const cloudItems = []
+        const cloudMap = new Map()
         snapshot.forEach((d) => {
-          cloudItems.push({ id: d.id, ...d.data() })
+          cloudMap.set(d.id, { id: d.id, ...d.data(), sincronizado_nube: true })
         })
 
-        // Merge inteligente por id: no borrar elementos locales que aún no estén en la nube
+        // Merge inteligente: respeta eliminaciones en la nube y conserva solo items locales aún no sincronizados
         const localItems = Array.isArray(db[col]) ? db[col] : []
         const mergedMap = new Map()
 
         for (const loc of localItems) {
-          if (loc && loc.id) mergedMap.set(loc.id, loc)
+          if (!loc || !loc.id) continue
+          if (cloudMap.has(loc.id)) {
+            mergedMap.set(loc.id, { ...loc, ...cloudMap.get(loc.id), sincronizado_nube: true })
+          } else if (!loc.sincronizado_nube && !loc.updatedAt) {
+            mergedMap.set(loc.id, loc)
+            syncDocToFirestore(col, loc.id, { ...loc, sincronizado_nube: true }).catch(() => {})
+          }
         }
-        for (const cld of cloudItems) {
-          if (cld && cld.id) {
-            const existing = mergedMap.get(cld.id)
-            mergedMap.set(cld.id, { ...existing, ...cld })
+        for (const [id, cld] of cloudMap.entries()) {
+          if (!mergedMap.has(id)) {
+            mergedMap.set(id, cld)
           }
         }
 
@@ -234,13 +239,15 @@ export async function syncFromFirestore() {
           hayCambios = true
         }
       } else {
-        // Si la nube está vacía pero tenemos datos locales (ej. lotes o recolecciones recién creadas),
-        // respaldarlas a Firestore
+        // Si la nube está vacía, eliminar los que ya venían de la nube (fueron borrados) y subir solo los nuevos locales
         const localItems = Array.isArray(db[col]) ? db[col] : []
-        for (const item of localItems) {
-          if (item && item.id) {
-            syncDocToFirestore(col, item.id, item).catch(() => {})
-          }
+        const soloNuevosLocales = localItems.filter((item) => item && item.id && !item.sincronizado_nube && !item.updatedAt)
+        if (soloNuevosLocales.length !== localItems.length) {
+          db[col] = soloNuevosLocales
+          hayCambios = true
+        }
+        for (const item of soloNuevosLocales) {
+          syncDocToFirestore(col, item.id, { ...item, sincronizado_nube: true }).catch(() => {})
         }
       }
     } catch (e) {
