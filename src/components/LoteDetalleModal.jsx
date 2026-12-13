@@ -371,6 +371,47 @@ export default function LoteDetalleModal({ lote, data, onClose, onSaved, onNotif
     })
   }
 
+  function revertirTodosGastosLote() {
+    const gastosFin = (data.finanzas || []).filter((f) => f.lote_id === lote.id && f.tipo === 'gasto')
+    const consumos = (data.movimientos_insumos || []).filter((m) => m.lote_id === lote.id && m.tipo === 'consumo')
+    if (gastosFin.length === 0 && consumos.length === 0) return
+    if (
+      !confirm(
+        `¿Revertir TODOS los gastos del lote ${lote.codigo}? Se eliminarán ${gastosFin.length} gasto(s) en finanzas y ${consumos.length} consumo(s) de alimento/insumos (devolviendo los kg al inventario).`
+      )
+    ) {
+      return
+    }
+
+    const dbAct = getDb()
+    for (const c of consumos) {
+      const prod = (dbAct.insumos || []).find((i) => i.id === c.insumo_id)
+      if (prod) {
+        const nueva = Number(((Number(prod.existencia_actual) || 0) + (Number(c.cantidad) || 0)).toFixed(3))
+        update('insumos', prod.id, { existencia_actual: nueva })
+        prod.existencia_actual = nueva
+      }
+      remove('movimientos_insumos', c.id)
+    }
+
+    for (const g of gastosFin) {
+      remove('finanzas', g.id)
+    }
+
+    registrarAuditoria({
+      entidad: 'lotes',
+      entidad_id: lote.id,
+      accion: 'reversion_gastos',
+      detalle: `Reversión total de gastos en lote ${lote.codigo}: ${gastosFin.length} gastos y ${consumos.length} consumos devueltos al inventario`,
+      anterior: { gastos: fin.gastosTotales },
+      nuevo: { gastos: { USD: 0, Bs: 0 } },
+      usuario_id: user?.id
+    })
+
+    onNotify(`✓ Gastos y consumos de ${lote.codigo} revertidos`)
+    onSaved()
+  }
+
   function restaurarLote() {
     if (!confirm(`¿Restaurar el lote ${lote.codigo} a estado Activo?`)) return
     const dbActual = getDb()
@@ -1194,6 +1235,13 @@ export default function LoteDetalleModal({ lote, data, onClose, onSaved, onNotif
                   Reflejar en Finanzas
                 </button>
               </form>
+            )}
+            {esAdmin && (fin.gastosTotales.USD > 0 || fin.gastosTotales.Bs > 0) && (
+              <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-danger btn-sm" onClick={revertirTodosGastosLote}>
+                  <RotateCcw size={13} /> Revertir todos los gastos del lote
+                </button>
+              </div>
             )}
           </div>
         </div>
