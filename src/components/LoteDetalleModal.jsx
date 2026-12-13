@@ -412,6 +412,55 @@ export default function LoteDetalleModal({ lote, data, onClose, onSaved, onNotif
     onSaved()
   }
 
+  function revertirPreventaLote() {
+    if (
+      !confirm(
+        `¿Revertir la preventa de ${preventaKg.toFixed(2)} kg en inventario para ${lote.codigo}? Se eliminará el pollo beneficiado en inventario y se devolverán las aves beneficiadas al lote.`
+      )
+    ) {
+      return
+    }
+    const dbAct = getDb()
+    const insIds = new Set(preventaItems.map((i) => i.id))
+    const movsIns = (dbAct.movimientos_insumos || []).filter(
+      (m) => insIds.has(m.insumo_id) || (m.lote_id === lote.id && ['beneficio_entrada', 'venta_inventario'].includes(m.tipo))
+    )
+    const movsInsIds = new Set(movsIns.map((m) => m.id))
+
+    for (const f of dbAct.finanzas || []) {
+      if (movsInsIds.has(f.movimiento_insumo_id)) remove('finanzas', f.id)
+    }
+    for (const m of movsIns) {
+      remove('movimientos_insumos', m.id)
+    }
+    for (const item of preventaItems) {
+      remove('insumos', item.id)
+    }
+
+    const movsBeneficio = (dbAct.movimientos || []).filter((m) => m.lote_id === lote.id && m.tipo === 'beneficio')
+    for (const mb of movsBeneficio) {
+      ;(dbAct.finanzas || []).filter((f) => f.movimiento_id === mb.id).forEach((f) => remove('finanzas', f.id))
+      remove('movimientos', mb.id)
+    }
+
+    const dbDespues = getDb()
+    const freshStats = calcularEstadisticasLote(lote, dbDespues.movimientos || [])
+    update('lotes', lote.id, { estado: 'activo', existencias: freshStats.vivas })
+
+    registrarAuditoria({
+      entidad: 'lotes',
+      entidad_id: lote.id,
+      accion: 'reversion_preventa',
+      detalle: `Reversión de preventa (${preventaKg.toFixed(2)} kg) en lote ${lote.codigo}`,
+      anterior: { preventaKg },
+      nuevo: { preventaKg: 0, existencias: freshStats.vivas },
+      usuario_id: user?.id
+    })
+
+    onNotify(`✓ Preventa revertida · ${freshStats.vivas} aves vivas en ${lote.codigo}`)
+    onSaved()
+  }
+
   function restaurarLote() {
     if (!confirm(`¿Restaurar el lote ${lote.codigo} a estado Activo?`)) return
     const dbActual = getDb()
@@ -1188,7 +1237,14 @@ export default function LoteDetalleModal({ lote, data, onClose, onSaved, onNotif
             </div>
             {preventaKg > 0 && (
               <div style={{ marginTop: '10px', padding: '10px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: '0.82rem' }}>
-                <strong style={{ color: '#b45309' }}>Inventario en Preventa ({preventaKg.toFixed(2)} kg por vender):</strong>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong style={{ color: '#b45309' }}>Inventario en Preventa ({preventaKg.toFixed(2)} kg por vender):</strong>
+                  {esAdmin && (
+                    <button type="button" className="btn btn-danger btn-sm" onClick={revertirPreventaLote}>
+                      <RotateCcw size={12} /> Revertir preventa
+                    </button>
+                  )}
+                </div>
                 <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '4px' }}>
                   {preventaValor.USD > 0 && (
                     <span>

@@ -1,5 +1,5 @@
 // Avícola Coste — Service Worker PWA
-const CACHE_NAME = 'avicola-coste-v5'
+const CACHE_NAME = 'avicola-coste-v6'
 const PRECACHE_ASSETS = [
   './',
   './index.html',
