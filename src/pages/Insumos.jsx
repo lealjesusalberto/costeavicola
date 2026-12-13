@@ -426,6 +426,44 @@ export default function Insumos() {
     setTimeout(() => setToastMsg(''), 3000)
   }
 
+  function revertirGastosDeLoteDesdeInventario(loteId, nombreLote) {
+    const gastosFin = (data.finanzas || []).filter((f) => f.lote_id === loteId && f.tipo === 'gasto')
+    const consumos = (data.movimientos_insumos || []).filter((m) => m.lote_id === loteId && m.tipo === 'consumo')
+    if (gastosFin.length === 0 && consumos.length === 0) return
+    if (
+      !confirm(
+        `¿Revertir TODOS los gastos de ${nombreLote}? Se eliminarán ${gastosFin.length} gasto(s) y ${consumos.length} consumo(s) de alimento/insumos (devolviendo los kg al inventario).`
+      )
+    ) {
+      return
+    }
+    const dbAct = getDb()
+    for (const c of consumos) {
+      const prod = (dbAct.insumos || []).find((i) => i.id === c.insumo_id)
+      if (prod) {
+        const nueva = Number(((Number(prod.existencia_actual) || 0) + (Number(c.cantidad) || 0)).toFixed(3))
+        update('insumos', prod.id, { existencia_actual: nueva })
+        prod.existencia_actual = nueva
+      }
+      remove('movimientos_insumos', c.id)
+    }
+    for (const g of gastosFin) {
+      remove('finanzas', g.id)
+    }
+    registrarAuditoria({
+      entidad: 'lotes',
+      entidad_id: loteId,
+      accion: 'reversion_gastos',
+      detalle: `Reversión total de gastos en ${nombreLote} desde Inventario`,
+      anterior: { gastos: gastosFin.length, consumos: consumos.length },
+      nuevo: { gastos: 0, consumos: 0 },
+      usuario_id: user?.id
+    })
+    setToastMsg(`✓ Gastos de ${nombreLote} revertidos`)
+    bump()
+    setTimeout(() => setToastMsg(''), 3500)
+  }
+
   return (
     <>
       <Toast message={toastMsg} onClose={() => setToastMsg('')} />
@@ -558,6 +596,14 @@ export default function Insumos() {
                             onClick={() => abrirVentaPollo(item)}
                           >
                             <DollarSign size={13} /> Vender
+                          </button>
+                        )}
+                        {esPollo && item.lote_id && esAdmin && gastosLoteMon > 0 && (
+                          <button
+                            className="btn btn-danger btn-sm"
+                            onClick={() => revertirGastosDeLoteDesdeInventario(item.lote_id, loteById[item.lote_id]?.codigo || item.nombre)}
+                          >
+                            Revertir gastos lote
                           </button>
                         )}
                         {!esPollo && (
