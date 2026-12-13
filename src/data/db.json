@@ -22,6 +22,28 @@
   "produccion": [],
   "movimientos": [],
   "tareas": [],
+  "insumos": [],
+  "movimientos_insumos": [],
+  "pesajes": [],
+  "etapas_alimento": [],
+  "finanzas": [],
+  "movimientos_huevos": [],
+  "auditoria": [],
+  "configuracion": [
+    {
+      "id": "config_general",
+      "monedas_activas": ["USD", "Bs"],
+      "moneda_principal": "USD",
+      "dist_general_engorde_pct": 50,
+      "dist_general_ponedoras_pct": 50,
+      "control_existencias_huevos": true,
+      "dias_aviso_alimento": 2,
+      "dias_aviso_beneficio": 5,
+      "dias_sin_pesaje": 7,
+      "dias_sin_produccion": 2,
+      "dias_sin_movimientos": 7
+    }
+  ],
   "vacunaciones": [
     {
       "id": "vac_1",

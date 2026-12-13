@@ -29,8 +29,35 @@ export function getDb() {
     return db
   }
   // Garantizar colecciones requeridas
-  if (!Array.isArray(db.vacunaciones)) {
-    db.vacunaciones = copiaSemilla().vacunaciones || []
+  const coleccionesReq = [
+    'lotes',
+    'produccion',
+    'movimientos',
+    'tareas',
+    'galpones',
+    'vacunaciones',
+    'insumos',
+    'movimientos_insumos',
+    'pesajes',
+    'etapas_alimento',
+    'finanzas',
+    'movimientos_huevos',
+    'auditoria',
+    'configuracion'
+  ]
+  let huboParche = false
+  const semilla = copiaSemilla()
+  for (const col of coleccionesReq) {
+    if (!Array.isArray(db[col])) {
+      db[col] = semilla[col] || []
+      huboParche = true
+    }
+  }
+  if (db.configuracion.length === 0 && Array.isArray(semilla.configuracion)) {
+    db.configuracion = semilla.configuracion
+    huboParche = true
+  }
+  if (huboParche) {
     localStorage.setItem(DB_KEY, JSON.stringify(db))
   }
   const admin = db.usuarios?.find((u) => u.rol === 'admin' || u.id === 'u_admin')
@@ -122,12 +149,59 @@ export function remove(coleccion, id) {
   }
 }
 
+export function getConfig() {
+  const db = getDb()
+  const cfg = Array.isArray(db.configuracion) && db.configuracion[0] ? db.configuracion[0] : null
+  return {
+    id: 'config_general',
+    monedas_activas: ['USD', 'Bs'],
+    moneda_principal: 'USD',
+    dist_general_engorde_pct: 50,
+    dist_general_ponedoras_pct: 50,
+    control_existencias_huevos: true,
+    dias_aviso_alimento: 2,
+    dias_aviso_beneficio: 5,
+    dias_sin_pesaje: 7,
+    dias_sin_produccion: 2,
+    dias_sin_movimientos: 7,
+    ...(cfg || {})
+  }
+}
+
+export function registrarAuditoria({ entidad, entidad_id, accion, detalle, anterior = null, nuevo = null, usuario_id = null }) {
+  return insert('auditoria', {
+    entidad,
+    entidad_id: entidad_id || '',
+    accion,
+    detalle,
+    anterior,
+    nuevo,
+    usuario_id: usuario_id || getSession() || 'u_admin',
+    fecha: new Date().toISOString()
+  })
+}
+
 /**
  * Carga inicial y respaldo inteligente con Firestore (Merge bidireccional)
  */
 export async function syncFromFirestore() {
   if (!firestore) return false
-  const colecciones = ['lotes', 'produccion', 'movimientos', 'tareas', 'galpones', 'vacunaciones']
+  const colecciones = [
+    'lotes',
+    'produccion',
+    'movimientos',
+    'tareas',
+    'galpones',
+    'vacunaciones',
+    'insumos',
+    'movimientos_insumos',
+    'pesajes',
+    'etapas_alimento',
+    'finanzas',
+    'movimientos_huevos',
+    'configuracion',
+    'auditoria'
+  ]
   let hayCambios = false
   const db = getDb()
 

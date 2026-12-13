@@ -1,9 +1,12 @@
 import { useMemo, useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { getDb } from '../services/db'
+import { getDb, getConfig } from '../services/db'
+import { obtenerTasasDesdeApi, getTasaActiva } from '../services/tasas'
 import { useAuth } from '../context/AuthContext'
-import { PageHeader, StatCard, Badge, EmptyState } from '../components/ui'
-import { hoyISO, isoRelativo, formatFecha, esVencida } from '../utils/format'
+import { PageHeader, StatCard, Badge, EmptyState, DateRangeFilter } from '../components/ui'
+import { hoyISO, isoRelativo, inicioMesISO, formatFecha, formatMoneda, esVencida } from '../utils/format'
+import { calcularEstadisticasLote, generarAlertasSistema } from '../utils/avicola'
+import { calcularResumenIntegral } from '../components/ReportesIntegrales'
 import {
   Egg,
   Layers,
@@ -15,18 +18,26 @@ import {
   AlertTriangle,
   ArrowRight,
   Plus,
-  Syringe
+  Syringe,
+  Package,
+  DollarSign
 } from 'lucide-react'
 
 export default function Dashboard() {
   const { user, esAdmin, misGalpones: authGalpones } = useAuth()
   const misGalpones = authGalpones || user?.galpones || ['g1', 'g2', 'g3']
   const [hoy] = useState(hoyISO())
+  const [desde, setDesde] = useState(inicioMesISO())
+  const [hasta, setHasta] = useState(hoyISO())
   const [version, setVersion] = useState(0)
   const data = useMemo(() => getDb(), [version])
+  const config = getConfig()
 
   // Escuchar sincronización en tiempo real
   useEffect(() => {
+    if (!config.tasa_bcv || !config.tasa_usdt_binance) {
+      obtenerTasasDesdeApi().then(() => setVersion((v) => v + 1)).catch(() => {})
+    }
     const handleSync = () => setVersion((v) => v + 1)
     window.addEventListener('avicola_db_synced', handleSync)
     window.addEventListener('storage', handleSync)
@@ -43,7 +54,7 @@ export default function Dashboard() {
   const lotesVisibles = data.lotes
   const prodVisible = data.produccion
 
-  // Recolección hoy vs ayer
+  // Recolección hoy vs período
   const huevosHoy = prodVisible
     .filter((p) => p.fecha === hoy)
     .reduce((s, p) => s + p.total_huevos, 0)
@@ -52,35 +63,45 @@ export default function Dashboard() {
   const huevosAyer = prodVisible
     .filter((p) => p.fecha === ayerISO)
     .reduce((s, p) => s + p.total_huevos, 0)
-  const mesActual = hoy.slice(0, 7)
-  const huevosMes = prodVisible
-    .filter((p) => p.fecha.startsWith(mesActual))
+  const huevosPeriodo = prodVisible
+    .filter((p) => (!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta))
     .reduce((s, p) => s + p.total_huevos, 0)
 
   // Población y postura
   const activos = lotesVisibles.filter((l) => l.estado === 'activo')
   const avesPonedoras = activos
     .filter((l) => l.tipo_ave === 'ponedora')
-    .reduce((s, l) => s + l.existencias, 0)
+    .reduce((s, l) => s + calcularEstadisticasLote(l, data.movimientos).vivas, 0)
   const avesEngorde = activos
     .filter((l) => l.tipo_ave === 'engorde')
-    .reduce((s, l) => s + l.existencias, 0)
+    .reduce((s, l) => s + calcularEstadisticasLote(l, data.movimientos).vivas, 0)
+  const totalAvesVivas = avesPonedoras + avesEngorde
+  const totalInicialActivos = activos.reduce((s, l) => s + (Number(l.cantidad_inicial) || 0), 0)
 
   const posturaHoyPct = avesPonedoras > 0
     ? ((huevosHoy / avesPonedoras) * 100).toFixed(1)
     : '0'
 
-  // Decesos
+  // Decesos del período / mes
   const decesosVisibles = data.movimientos.filter(
     (m) =>
       m.tipo === 'mortalidad' &&
       (esAdmin || misGalpones.includes(loteById[m.lote_id]?.galpon_id))
   )
-  const decesosMes = decesosVisibles
-    .filter((d) => d.fecha.startsWith(mesActual))
-    .reduce((s, d) => s + d.cantidad, 0)
+  const decesosPeriodo = decesosVisibles
+    .filter((d) => (!desde || d.fecha >= desde) && (!hasta || d.fecha <= hasta))
+    .reduce((s, d) => s + (Number(d.cantidad) || 0), 0)
+  const mortalidadPctPeriodo = totalInicialActivos > 0
+    ? ((decesosPeriodo / totalInicialActivos) * 100).toFixed(1)
+    : '0.0'
 
-  // Tareas
+  // Inventario disponible de alimento
+  const alimentoDisponibleKg = (data.insumos || [])
+    .filter((i) => i.categoria === 'alimento')
+    .reduce((s, i) => s + (Number(i.existencia_actual) || 0), 0)
+
+  // Alertas y Tareas
+  const alertasSistema = useMemo(() => generarAlertasSistema(data, config, hoy), [data, config, hoy])
   const tareasVisibles = data.tareas.filter(
     (t) => esAdmin || t.asignado_a === user?.id
   )
@@ -88,6 +109,9 @@ export default function Dashboard() {
     (t) => t.estado === 'pendiente' || t.estado === 'en_progreso'
   )
   const vencidas = pendientes.filter(esVencida)
+
+  // Finanzas del período
+  const finPeriodo = useMemo(() => calcularResumenIntegral(data, desde, hasta), [data, desde, hasta])
 
   // Serie de los últimos 7 días para vista móvil perfecta
   const serie = []
@@ -141,24 +165,34 @@ export default function Dashboard() {
           <Syringe size={15} /> + Vacunación Torres
         </Link>
         {esAdmin && (
-          <Link to="/inventario" className="quick-action-chip chip-gold">
+          <Link to="/lotes" className="quick-action-chip chip-gold">
             <Bird size={15} /> + Nuevo Lote
           </Link>
         )}
-        <Link to="/inventario" className="quick-action-chip chip-red">
+        <Link to="/lotes" className="quick-action-chip chip-red">
           <Skull size={15} /> Reportar Baja
         </Link>
         <Link to="/tareas" className="quick-action-chip chip-gold">
-          <CheckSquare size={15} /> Tareas ({pendientes.length})
+          <CheckSquare size={15} /> Alertas ({alertasSistema.length + pendientes.length})
         </Link>
       </div>
 
-      {/* Alerta de Tareas Vencidas */}
-      {vencidas.length > 0 && (
+      {/* Selector de Período */}
+      <DateRangeFilter
+        fechaDesde={desde}
+        setFechaDesde={setDesde}
+        fechaHasta={hasta}
+        setFechaHasta={setHasta}
+        label="Período del Tablero"
+        onReset={() => { setDesde(inicioMesISO()); setHasta(hoyISO()) }}
+      />
+
+      {/* Alerta de Tareas Vencidas o Alertas del Sistema */}
+      {(vencidas.length > 0 || alertasSistema.length > 0) && (
         <div className="alert alert-warning" style={{ alignItems: 'center' }}>
           <AlertTriangle size={18} style={{ flexShrink: 0 }} />
           <div style={{ flex: 1, fontSize: '0.85rem' }}>
-            Tienes <strong>{vencidas.length} tarea(s) vencida(s)</strong> que requieren atención.
+            Tienes <strong>{alertasSistema.length} alerta(s) del sistema</strong> y <strong>{vencidas.length} tarea(s) vencida(s)</strong> que requieren atención.
           </div>
           <Link to="/tareas" className="btn btn-outline btn-sm" style={{ padding: '4px 10px' }}>
             Ver
@@ -166,50 +200,122 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Métricas Principales en Grid Responsivo 2x2 en móvil */}
+      {/* Métricas Principales */}
       <div className="stat-grid">
         <StatCard
-          label="Recolección Hoy"
-          value={`${huevosHoy.toLocaleString('es-CO')} u.`}
-          hint={ayerISO ? `Ayer: ${huevosAyer.toLocaleString('es-CO')} u.` : 'Sin registro de ayer'}
+          label="Total de Aves Vivas"
+          value={totalAvesVivas.toLocaleString('es-CO')}
+          hint={`${activos.length} lote(s) activo(s)`}
           tone="green"
-          icon={Egg}
+          icon={Bird}
         />
         <StatCard
-          label="Cubetas (30u)"
-          value={`${cubetasHoy}`}
-          hint={`Mes: ${Math.floor(huevosMes / 30).toLocaleString('es-CO')} cubetas`}
+          label="Pollos de engorde vivos"
+          value={avesEngorde.toLocaleString('es-CO')}
+          hint="Línea Engorde"
           tone="gold"
-          icon={Layers}
+          icon={Bird}
         />
         <StatCard
-          label="Tasa de Postura"
-          value={`${posturaHoyPct}%`}
-          hint={`${avesPonedoras.toLocaleString('es-CO')} ponedoras`}
-          tone="purple"
-          icon={TrendingUp}
-        />
-        <StatCard
-          label="Ponedoras Vivas"
+          label="Gallinas ponedoras vivas"
           value={avesPonedoras.toLocaleString('es-CO')}
-          hint={`Engorde: ${avesEngorde.toLocaleString('es-CO')}`}
+          hint={`Postura hoy: ${posturaHoyPct}%`}
           tone="blue"
           icon={Bird}
         />
         <StatCard
-          label="Bajas del Mes"
-          value={`${decesosMes.toLocaleString('es-CO')}`}
-          hint="Control zoosanitario"
+          label="Huevos Recolectados"
+          value={`${huevosHoy.toLocaleString('es-CO')} hoy`}
+          hint={`Período: ${huevosPeriodo.toLocaleString('es-CO')} u. (${Math.floor(huevosPeriodo / 30)} cub.)`}
+          tone="green"
+          icon={Egg}
+        />
+        <StatCard
+          label="Mortalidad del Período"
+          value={`${decesosPeriodo.toLocaleString('es-CO')} (${mortalidadPctPeriodo}%)`}
+          hint="Bajas y porcentaje"
           tone="red"
           icon={Skull}
         />
         <StatCard
-          label="Tareas Pendientes"
-          value={pendientes.length}
-          hint={vencidas.length > 0 ? `${vencidas.length} vencida(s)` : 'Al día'}
-          tone={vencidas.length > 0 ? 'red' : ''}
-          icon={CheckSquare}
+          label="Alimento Disponible"
+          value={`${alimentoDisponibleKg.toLocaleString('es-CO')} kg`}
+          hint="Inventario de alimento"
+          tone="purple"
+          icon={Package}
         />
+        <StatCard
+          label="Alertas Pendientes"
+          value={alertasSistema.length + pendientes.length}
+          hint={`${alertasSistema.length} automáticas · ${pendientes.length} tareas`}
+          tone={alertasSistema.length + vencidas.length > 0 ? 'red' : ''}
+          icon={AlertTriangle}
+        />
+        <StatCard
+          label="Resultado del Período (USD)"
+          value={formatMoneda(finPeriodo.resultadoNeto.USD, 'USD')}
+          hint={`Ing: ${formatMoneda(finPeriodo.ingresos.USD, 'USD')} · Gas: ${formatMoneda(finPeriodo.gastosTotalesReales.USD, 'USD')}`}
+          tone={finPeriodo.resultadoNeto.USD >= 0 ? 'blue' : 'red'}
+          icon={DollarSign}
+        />
+        {(finPeriodo.ingresos.Bs > 0 || finPeriodo.gastosTotalesReales.Bs > 0) && (
+          <StatCard
+            label="Resultado del Período (Bs)"
+            value={formatMoneda(finPeriodo.resultadoNeto.Bs, 'Bs')}
+            hint={`Ing: ${formatMoneda(finPeriodo.ingresos.Bs, 'Bs')} · Gas: ${formatMoneda(finPeriodo.gastosTotalesReales.Bs, 'Bs')}`}
+            tone={finPeriodo.resultadoNeto.Bs >= 0 ? 'gold' : 'red'}
+            icon={Layers}
+          />
+        )}
+      </div>
+
+      {/* Resultado separado por Línea */}
+      <div className="card" style={{ padding: '14px 16px', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <h2>Resultado del Período por Línea (USD)</h2>
+            {config.tasa_bcv > 0 && (
+              <Badge tone="green">
+                BCV: Bs {Number(config.tasa_bcv).toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+              </Badge>
+            )}
+            {(config.tasa_usdt_binance || config.tasa_paralelo) > 0 && (
+              <Badge tone="blue">
+                USDT Binance: Bs {Number(config.tasa_usdt_binance || config.tasa_paralelo).toLocaleString('es-VE', { minimumFractionDigits: 2 })}
+              </Badge>
+            )}
+          </div>
+          <Link to="/finanzas" className="btn btn-outline btn-sm">Ver Finanzas</Link>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px', fontSize: '0.84rem' }}>
+          <div className="card" style={{ padding: '10px 12px', background: 'var(--surface-secondary)' }}>
+            <div className="muted">Engorde</div>
+            <strong style={{ fontSize: '1.05rem', color: finPeriodo.engorde.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>
+              {formatMoneda(finPeriodo.engorde.resultado.USD, 'USD')}
+            </strong>
+            <div className="muted" style={{ fontSize: '0.74rem' }}>
+              Ing: {formatMoneda(finPeriodo.engorde.ingresos.USD, 'USD')} · Gas: {formatMoneda(finPeriodo.engorde.gastos.USD, 'USD')}
+            </div>
+          </div>
+          <div className="card" style={{ padding: '10px 12px', background: 'var(--surface-secondary)' }}>
+            <div className="muted">Ponedoras</div>
+            <strong style={{ fontSize: '1.05rem', color: finPeriodo.ponedoras.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>
+              {formatMoneda(finPeriodo.ponedoras.resultado.USD, 'USD')}
+            </strong>
+            <div className="muted" style={{ fontSize: '0.74rem' }}>
+              Ing: {formatMoneda(finPeriodo.ponedoras.ingresos.USD, 'USD')} · Gas: {formatMoneda(finPeriodo.ponedoras.gastos.USD, 'USD')}
+            </div>
+          </div>
+          <div className="card" style={{ padding: '10px 12px', background: 'var(--surface-secondary)' }}>
+            <div className="muted">General</div>
+            <strong style={{ fontSize: '1.05rem', color: (finPeriodo.general.ingresos.USD - finPeriodo.general.gastos.USD) >= 0 ? '#047857' : '#dc2626' }}>
+              {formatMoneda(finPeriodo.general.ingresos.USD - finPeriodo.general.gastos.USD, 'USD')}
+            </strong>
+            <div className="muted" style={{ fontSize: '0.74rem' }}>
+              Ing: {formatMoneda(finPeriodo.general.ingresos.USD, 'USD')} · Gas: {formatMoneda(finPeriodo.general.gastos.USD, 'USD')}
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="grid-2">

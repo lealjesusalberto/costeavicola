@@ -42,6 +42,40 @@ export function edadSemanas(fechaISO) {
   return Math.max(0, Math.floor((Date.now() - inicio.getTime()) / (7 * 24 * 3600 * 1000)))
 }
 
+export function calcularEdadLote(lote, fechaRefISO = hoyISO()) {
+  if (!lote) return { dias: 0, semanas: 0, diasRestantes: 0, texto: '0 días' }
+  const refMs = new Date(`${fechaRefISO.slice(0, 10)}T00:00:00`).getTime()
+  let dias = 0
+
+  if (lote.fecha_nacimiento) {
+    const nacMs = new Date(`${lote.fecha_nacimiento.slice(0, 10)}T00:00:00`).getTime()
+    dias = Math.max(0, Math.floor((refMs - nacMs) / (24 * 3600 * 1000)))
+  } else if (lote.fecha_ingreso) {
+    const ingMs = new Date(`${lote.fecha_ingreso.slice(0, 10)}T00:00:00`).getTime()
+    const diasEnGranja = Math.max(0, Math.floor((refMs - ingMs) / (24 * 3600 * 1000)))
+    const edadIngreso = Number(lote.edad_ingreso_dias) || 0
+    dias = Math.max(0, diasEnGranja + edadIngreso)
+  }
+
+  const semanas = Math.floor(dias / 7)
+  const diasRestantes = dias % 7
+  const texto =
+    semanas > 0
+      ? `${semanas} sem${diasRestantes > 0 ? ` ${diasRestantes} d` : ''} (${dias} d)`
+      : `${dias} día${dias === 1 ? '' : 's'}`
+
+  return { dias, semanas, diasRestantes, texto }
+}
+
+export function formatMoneda(monto, moneda = 'USD') {
+  const n = Number(monto) || 0
+  const formatted = n.toLocaleString('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })
+  return moneda === 'Bs' ? `Bs ${formatted}` : `$${formatted} USD`
+}
+
 export function sumar(coleccion, campo) {
   return coleccion.reduce((s, x) => s + (Number(x[campo]) || 0), 0)
 }

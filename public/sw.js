@@ -1,5 +1,5 @@
 // Avícola Coste — Service Worker PWA
-const CACHE_NAME = 'avicola-coste-v2'
+const CACHE_NAME = 'avicola-coste-v4'
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -39,10 +39,13 @@ self.addEventListener('fetch', (event) => {
   const req = event.request
   const url = new URL(req.url)
 
-  // Ignorar esquemas no soportados o llamadas externas a Firebase/Google APIs
+  // Ignorar esquemas no soportados, dev server (Vite) o llamadas externas a Firebase/Google APIs
   if (
     req.method !== 'GET' ||
     !url.protocol.startsWith('http') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.includes('node_modules') ||
     url.hostname.includes('firebase') ||
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('google.com')
@@ -72,7 +75,7 @@ self.addEventListener('fetch', (event) => {
           if (networkResponse && networkResponse.status === 200) {
             caches.open(CACHE_NAME).then((cache) => cache.put(req, networkResponse))
           }
-        }).catch(() => {})
+        }).catch(() => { })
         return cachedResponse
       }
 

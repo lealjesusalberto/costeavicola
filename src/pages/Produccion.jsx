@@ -1,9 +1,9 @@
 import { useMemo, useState, useEffect } from 'react'
-import { getDb, insert, update, remove } from '../services/db'
+import { getDb, getConfig, insert, update, remove, registrarAuditoria } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast, DateRangeFilter } from '../components/ui'
-import { hoyISO, formatFecha } from '../utils/format'
-import { Egg, Layers, CheckCircle, AlertTriangle, Plus, Filter, Trash2, Edit2, Clock, Calendar } from 'lucide-react'
+import { hoyISO, formatFecha, formatMoneda } from '../utils/format'
+import { Egg, Layers, CheckCircle, AlertTriangle, Plus, Filter, Trash2, Edit2, Clock, Calendar, DollarSign, Package } from 'lucide-react'
 
 const FORM_VACIO = {
   lote_id: '',
@@ -22,14 +22,17 @@ export default function Produccion() {
   const [version, setVersion] = useState(0)
   const data = useMemo(() => getDb(), [version])
 
+  const [tab, setTab] = useState('recolecciones') // 'recolecciones' | 'salidas'
   const [fFechaDesde, setFFechaDesde] = useState('')
   const [fFechaHasta, setFFechaHasta] = useState('')
   const [fLote, setFLote] = useState('')
   const [modalAbierto, setModalAbierto] = useState(false)
+  const [modalSalida, setModalSalida] = useState(false)
   const [editandoId, setEditandoId] = useState(null)
   const [form, setForm] = useState(FORM_VACIO)
   const [errorForm, setErrorForm] = useState('')
   const [toastMsg, setToastMsg] = useState('')
+  const config = getConfig()
 
   const bump = () => setVersion((v) => v + 1)
   const set = (campo) => (e) => setForm({ ...form, [campo]: e.target.value })
@@ -83,6 +86,106 @@ export default function Produccion() {
   // Postura Hen-Day estimada para hoy
   const gallinasActivas = lotesPermitidos.reduce((s, l) => s + (Number(l.existencias) || 0), 0)
   const posturaHenDayHoy = gallinasActivas > 0 ? ((totalHoy / gallinasActivas) * 100).toFixed(1) : 0
+
+  // Control de existencias de huevos y salidas
+  const salidasHuevos = [...(data.movimientos_huevos || [])]
+    .filter((m) => {
+      if (fFechaDesde && m.fecha < fFechaDesde) return false
+      if (fFechaHasta && m.fecha > fFechaHasta) return false
+      if (fLote && m.lote_id !== fLote) return false
+      return true
+    })
+    .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
+
+  const totalAptosGlobal = (data.produccion || []).reduce((s, p) => s + (Number(p.aptos) || 0), 0)
+  const totalSalidasGlobal = (data.movimientos_huevos || []).reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+  const huevosDisponibles = Math.max(0, totalAptosGlobal - totalSalidasGlobal)
+  const huevosVendidosRango = salidasHuevos
+    .filter((m) => m.tipo === 'venta')
+    .reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+
+  // Producción por gallina en el período filtrado
+  const gallinasBaseRango = fLote
+    ? Number(loteById[fLote]?.existencias) || 0
+    : gallinasActivas
+  const prodPorGallinaRango = gallinasBaseRango > 0 ? (totalRangoHuevos / gallinasBaseRango).toFixed(2) : '0.00'
+
+  function guardarSalidaHuevo(e) {
+    e.preventDefault()
+    const f = Object.fromEntries(new FormData(e.target).entries())
+    const cantidad = Number(f.cantidad) || 0
+    if (cantidad <= 0) return setErrorForm('Ingresa una cantidad de huevos mayor a 0.')
+    if (f.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
+
+    const monto = Number(f.monto) || 0
+    const moneda = f.moneda || 'USD'
+
+    if (modalSalida?.id) {
+      const cambios = {
+        fecha: f.fecha,
+        tipo: f.tipo,
+        lote_id: f.lote_id || '',
+        cantidad,
+        monto,
+        moneda,
+        observaciones: f.observaciones?.trim() || ''
+      }
+      registrarAuditoria({
+        entidad: 'movimientos_huevos',
+        entidad_id: modalSalida.id,
+        accion: 'correccion',
+        detalle: `Corrección salida huevos (${modalSalida.tipo}): ${modalSalida.cantidad} -> ${cantidad} u.`,
+        anterior: { cantidad: modalSalida.cantidad, monto: modalSalida.monto, fecha: modalSalida.fecha },
+        nuevo: { cantidad, monto, fecha: cambios.fecha },
+        usuario_id: user?.id
+      })
+      update('movimientos_huevos', modalSalida.id, cambios)
+      setModalSalida(null)
+      setToastMsg('✓ Salida corregida (registrado en historial)')
+      bump()
+      setTimeout(() => setToastMsg(''), 3500)
+      return
+    }
+
+    const salida = insert('movimientos_huevos', {
+      fecha: f.fecha,
+      tipo: f.tipo, // 'venta' | 'descarte' | 'roto' | 'uso_interno'
+      lote_id: f.lote_id || '',
+      cantidad,
+      monto,
+      moneda,
+      observaciones: f.observaciones?.trim() || '',
+      usuario_id: user?.id || 'u_admin'
+    })
+
+    if (f.tipo === 'venta' && monto > 0) {
+      insert('finanzas', {
+        fecha: f.fecha,
+        tipo: 'ingreso',
+        categoria: 'Venta de huevos',
+        descripcion: `Venta de ${cantidad} huevos (${Math.floor(cantidad / 30)} cubetas)${f.observaciones ? ` · ${f.observaciones.trim()}` : ''}`,
+        monto,
+        moneda,
+        linea: 'Ponedoras',
+        lote_id: f.lote_id || '',
+        movimiento_huevo_id: salida.id,
+        usuario_id: user?.id || 'u_admin'
+      })
+    }
+
+    setModalSalida(null)
+    setToastMsg('✓ Movimiento de huevos registrado')
+    bump()
+    setTimeout(() => setToastMsg(''), 3500)
+  }
+
+  function eliminarSalidaHuevo(m) {
+    if (!confirm('¿Eliminar este registro de salida de huevos?')) return
+    remove('movimientos_huevos', m.id)
+    setToastMsg('Salida eliminada')
+    bump()
+    setTimeout(() => setToastMsg(''), 3000)
+  }
 
   function abrirNuevo() {
     setEditandoId(null)
@@ -166,6 +269,15 @@ export default function Produccion() {
     }
 
     if (editandoId) {
+      registrarAuditoria({
+        entidad: 'produccion',
+        entidad_id: editandoId,
+        accion: 'correccion',
+        detalle: `Corrección recolección huevos (${loteById[datos.lote_id]?.codigo || datos.lote_id}): ${editando?.total_huevos} -> ${datos.total_huevos} u.`,
+        anterior: { total_huevos: editando?.total_huevos, aptos: editando?.aptos, rotos: editando?.rotos, sucios: editando?.sucios },
+        nuevo: { total_huevos: datos.total_huevos, aptos: datos.aptos, rotos: datos.rotos, sucios: datos.sucios },
+        usuario_id: user?.id
+      })
       update('produccion', editandoId, datos)
       setToastMsg('✓ Recolección actualizada con éxito')
     } else {
@@ -194,9 +306,20 @@ export default function Produccion() {
         tag="Recolección y Clasificación Diaria"
         bgImage="./images/header_produccion.jpg"
         actions={
-          <button className="btn btn-primary" onClick={abrirNuevo}>
-            <Plus size={18} /> Registrar Recolección
-          </button>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {config.control_existencias_huevos && (
+              <button
+                className="btn btn-outline btn-sm"
+                style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff', background: 'rgba(16,185,129,0.28)' }}
+                onClick={() => { setErrorForm(''); setModalSalida({}) }}
+              >
+                <DollarSign size={16} /> + Venta / Salida
+              </button>
+            )}
+            <button className="btn btn-primary" onClick={abrirNuevo}>
+              <Plus size={18} /> Registrar Recolección
+            </button>
+          </div>
         }
       />
 
@@ -229,7 +352,27 @@ export default function Produccion() {
           tone="purple"
           icon={AlertTriangle}
         />
+        {config.control_existencias_huevos && (
+          <StatCard
+            label="Huevos Disponibles"
+            value={`${huevosDisponibles.toLocaleString('es-CO')} u.`}
+            hint={`${Math.floor(huevosDisponibles / 30)} cubetas en inventario`}
+            tone="green"
+            icon={Package}
+          />
+        )}
       </div>
+
+      {config.control_existencias_huevos && (
+        <div className="tabs">
+          <button className={`tab-btn ${tab === 'recolecciones' ? 'active' : ''}`} onClick={() => setTab('recolecciones')}>
+            Recolecciones ({registros.length})
+          </button>
+          <button className={`tab-btn ${tab === 'salidas' ? 'active' : ''}`} onClick={() => setTab('salidas')}>
+            Ventas y Salidas ({salidasHuevos.length})
+          </button>
+        </div>
+      )}
 
       {/* Filtro por Rango de Fechas en el Calendario */}
       <DateRangeFilter
@@ -296,13 +439,56 @@ export default function Produccion() {
               ✓ {totalRangoAptos.toLocaleString('es-CO')} aptos ({pctAptosRango}%)
             </span>
             <span className="badge badge-gold" style={{ fontSize: '0.8rem', padding: '4px 9px' }}>
-              {registros.length} recolecciones
+              {prodPorGallinaRango} huevos / gallina
+            </span>
+            <span className="badge badge-blue" style={{ fontSize: '0.8rem', padding: '4px 9px' }}>
+              {huevosVendidosRango.toLocaleString('es-CO')} vendidos
             </span>
           </div>
         </div>
       )}
 
-      {/* Lista Móvil Estilo App Cards */}
+      {tab === 'salidas' && config.control_existencias_huevos ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {salidasHuevos.length === 0 ? (
+            <EmptyState>No hay ventas ni salidas de huevos registradas con estos filtros.</EmptyState>
+          ) : (
+            salidasHuevos.map((m) => (
+              <div key={m.id} className="card" style={{ padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <Badge tone={m.tipo === 'venta' ? 'green' : m.tipo === 'roto' ? 'red' : 'orange'}>
+                      {m.tipo === 'venta' ? 'Venta' : m.tipo === 'roto' ? 'Roto' : m.tipo === 'uso_interno' ? 'Uso interno' : 'Descarte'}
+                    </Badge>
+                    <strong>{formatFecha(m.fecha)}</strong>
+                    {m.lote_id && <span className="muted" style={{ fontSize: '0.8rem' }}>· {loteById[m.lote_id]?.codigo}</span>}
+                  </div>
+                  {m.observaciones && <div className="muted" style={{ fontSize: '0.78rem', marginTop: '2px' }}>{m.observaciones}</div>}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ textAlign: 'right' }}>
+                    <strong>{Number(m.cantidad).toLocaleString('es-CO')} u.</strong>
+                    <div className="muted" style={{ fontSize: '0.76rem' }}>
+                      {Math.floor(m.cantidad / 30)} cubetas {m.monto > 0 ? `· ${formatMoneda(m.monto, m.moneda || 'USD')}` : ''}
+                    </div>
+                  </div>
+                  {esAdmin && (
+                    <div style={{ display: 'flex', gap: '4px' }}>
+                      <button className="btn btn-outline btn-sm" onClick={() => { setErrorForm(''); setModalSalida(m) }} title="Corregir salida">
+                        <Edit2 size={13} />
+                      </button>
+                      <button className="btn btn-danger btn-sm" onClick={() => eliminarSalidaHuevo(m)}>
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
+      /* Lista Móvil Estilo App Cards */
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         {registros.length === 0 ? (
           <div className="card" style={{ textAlign: 'center', padding: '36px 16px' }}>
@@ -382,6 +568,7 @@ export default function Produccion() {
           })
         )}
       </div>
+      )}
 
       {modalAbierto && (
         <Modal
@@ -515,6 +702,58 @@ export default function Produccion() {
               <button type="submit" className="btn btn-primary">
                 Guardar Recolección
               </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {modalSalida && (
+        <Modal title={modalSalida.id ? 'Corregir Salida de Huevos' : 'Registrar Venta o Salida de Huevos'} onClose={() => setModalSalida(null)}>
+          <form onSubmit={guardarSalidaHuevo}>
+            <div className="form-row">
+              <Field label="Tipo">
+                <select name="tipo" defaultValue={modalSalida.tipo || 'venta'}>
+                  <option value="venta">Venta de huevos</option>
+                  <option value="descarte">Descarte</option>
+                  <option value="roto">Rotos en almacén</option>
+                  <option value="uso_interno">Uso interno</option>
+                </select>
+              </Field>
+              <Field label="Fecha">
+                <input type="date" name="fecha" defaultValue={modalSalida.fecha || hoyISO()} max={hoyISO()} required />
+              </Field>
+            </div>
+            <div className="form-row">
+              <Field label="Cantidad de huevos (unidades)" hint={`Disponibles: ${huevosDisponibles} u.`}>
+                <input type="number" min="1" name="cantidad" defaultValue={modalSalida.cantidad ?? ''} placeholder="Ej.: 300" required />
+              </Field>
+              <Field label="Lote (opcional)">
+                <select name="lote_id" defaultValue={modalSalida.lote_id || ''}>
+                  <option value="">General / Varios lotes</option>
+                  {data.lotes.filter((l) => l.tipo_ave === 'ponedora').map((l) => (
+                    <option key={l.id} value={l.id}>{l.codigo}</option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <div className="form-row">
+              <Field label="Monto recibido (si es venta)">
+                <input type="number" step="0.01" min="0" name="monto" defaultValue={modalSalida.monto ?? ''} placeholder="0.00" />
+              </Field>
+              <Field label="Moneda">
+                <select name="moneda" defaultValue={modalSalida.moneda || 'USD'}>
+                  <option value="USD">USD ($)</option>
+                  <option value="Bs">Bolívares (Bs)</option>
+                </select>
+              </Field>
+            </div>
+            <Field label="Observaciones / Cliente">
+              <input name="observaciones" defaultValue={modalSalida.observaciones || ''} placeholder="Opcional" />
+            </Field>
+            {errorForm && <div className="alert alert-error">{errorForm}</div>}
+            <div className="modal-foot">
+              <button type="button" className="btn btn-outline" onClick={() => setModalSalida(null)}>Cancelar</button>
+              <button type="submit" className="btn btn-primary">Guardar</button>
             </div>
           </form>
         </Modal>

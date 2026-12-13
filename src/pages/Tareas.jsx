@@ -1,12 +1,15 @@
 import { useMemo, useState, useEffect } from 'react'
-import { getDb, insert, update, remove } from '../services/db'
+import { Link } from 'react-router-dom'
+import { getDb, getConfig, insert, update, remove } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, Modal, Field, Badge, EmptyState, StatCard } from '../components/ui'
 import { hoyISO, formatFecha, esVencida } from '../utils/format'
+import { generarAlertasSistema } from '../utils/avicola'
 import {
   CheckSquare,
   Clock,
   AlertCircle,
+  AlertTriangle,
   Plus,
   Filter,
   CheckCircle2,
@@ -14,7 +17,8 @@ import {
   User,
   Edit2,
   Trash2,
-  Check
+  Check,
+  ArrowRight
 } from 'lucide-react'
 
 const TIPOS = ['alimentacion', 'limpieza', 'vacunacion', 'recoleccion', 'mantenimiento', 'otra']
@@ -69,6 +73,8 @@ export default function Tareas() {
   const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
   const loteById = Object.fromEntries(data.lotes.map((l) => [l.id, l]))
   const trabajadores = data.usuarios.filter((u) => u.activo)
+  const config = getConfig()
+  const alertasSistema = useMemo(() => generarAlertasSistema(data, config, hoyISO()), [data, config])
 
   const tareasVisibles = [...data.tareas]
     .filter((t) => esAdmin || t.asignado_a === user.id)
@@ -166,13 +172,13 @@ export default function Tareas() {
   return (
     <>
       <PageHeader
-        title={esAdmin ? 'Gestión de Tareas' : 'Mis Tareas'}
+        title="Alertas y Tareas"
         subtitle={
           esAdmin
-            ? 'Labores operativas de la granja (alimentación, vacunación, sanidad y limpieza)'
-            : 'Actividades programadas para hoy'
+            ? 'Avisos automáticos del sistema y labores operativas de la granja'
+            : 'Alertas y actividades programadas'
         }
-        tag="Operaciones y Bioseguridad"
+        tag="Operaciones y Seguimiento"
         bgImage="./images/header_tareas.jpg"
         actions={
           esAdmin && (
@@ -206,12 +212,52 @@ export default function Tareas() {
           icon={AlertCircle}
         />
         <StatCard
+          label="Alertas del Sistema"
+          value={alertasSistema.length}
+          hint={alertasSistema.length > 0 ? 'Requieren revisión' : 'Sin alertas'}
+          tone={alertasSistema.length > 0 ? 'gold' : 'green'}
+          icon={AlertTriangle}
+        />
+        <StatCard
           label="Completadas"
           value={completadas.length}
           hint="Cumplidas"
           tone="green"
           icon={CheckCircle2}
         />
+      </div>
+
+      {/* Alertas automáticas del sistema */}
+      <div className="card" style={{ padding: '16px', marginBottom: '16px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
+          <h2 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <AlertTriangle size={18} /> Alertas Automáticas ({alertasSistema.length})
+          </h2>
+          <Link to="/configuracion" className="btn btn-outline btn-sm">Configurar Umbrales</Link>
+        </div>
+        {alertasSistema.length === 0 ? (
+          <p className="muted" style={{ fontSize: '0.84rem' }}>Todo al día. No hay alertas pendientes en este momento.</p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {alertasSistema.map((al) => (
+              <div key={al.id} className="card" style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', background: 'var(--surface-secondary)' }}>
+                <div>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Badge tone={PRIORIDADES[al.prioridad] || 'gray'}>{al.prioridad}</Badge>
+                    {al.lote_codigo && <Badge tone="blue">{al.lote_codigo}</Badge>}
+                    <strong style={{ fontSize: '0.88rem' }}>{al.titulo}</strong>
+                  </div>
+                  <div className="muted" style={{ fontSize: '0.78rem', marginTop: '2px' }}>
+                    {al.detalle} · Fecha ref.: {formatFecha(al.fecha)}
+                  </div>
+                </div>
+                <Link to={al.ruta} className="btn btn-outline btn-sm">
+                  Atender <ArrowRight size={13} />
+                </Link>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="card" style={{ marginBottom: '16px', padding: '12px 16px' }}>

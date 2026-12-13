@@ -1,9 +1,11 @@
 import { useMemo, useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { getDb, insert, update, remove } from '../services/db'
+import { getDb, insert, update, remove, registrarAuditoria } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, Modal, Field, Badge, EmptyState, StatCard, Toast, DateRangeFilter } from '../components/ui'
-import { hoyISO, formatFecha, formatFechaHora, edadSemanas } from '../utils/format'
+import LoteDetalleModal from '../components/LoteDetalleModal'
+import { hoyISO, formatFecha, formatFechaHora, calcularEdadLote } from '../utils/format'
+import { calcularEstadisticasLote } from '../utils/avicola'
 import {
   Bird,
   Skull,
@@ -19,7 +21,8 @@ import {
   Syringe,
   FileText,
   CheckCircle2,
-  ArrowRight
+  ArrowRight,
+  RotateCcw
 } from 'lucide-react'
 
 const TIPO_TONE = {
@@ -59,10 +62,10 @@ export default function Inventario() {
   const data = useMemo(() => getDb(), [version])
 
   const [tab, setTab] = useState('lotes')
+  const [verPapelera, setVerPapelera] = useState(false)
   const [modalLote, setModalLote] = useState(null)
-  const [modalMov, setModalMov] = useState(null)
+  const [loteDetalleId, setLoteDetalleId] = useState(null)
   const [modalDeceso, setModalDeceso] = useState(false)
-  const [modalGalpon, setModalGalpon] = useState(null)
   const [errorForm, setErrorForm] = useState('')
   const [fLoteDeceso, setFLoteDeceso] = useState('')
   const [fDecesoDesde, setFDecesoDesde] = useState('')
@@ -86,8 +89,9 @@ export default function Inventario() {
   const galponById = Object.fromEntries(data.galpones.map((g) => [g.id, g]))
   const usuarioById = Object.fromEntries(data.usuarios.map((u) => [u.id, u]))
 
-  // Permitir visualizar todos los lotes de la granja
-  const lotesFiltrados = data.lotes
+  // Permitir visualizar todos los lotes de la granja (excluyendo eliminados en papelera)
+  const lotesFiltrados = data.lotes.filter((l) => !l.eliminado)
+  const lotesEliminados = data.lotes.filter((l) => l.eliminado)
   const movsOrdenados = [...data.movimientos]
     .sort(
       (a, b) => b.fecha.localeCompare(a.fecha) || (b.created_at || '').localeCompare(a.created_at || '')
@@ -136,26 +140,92 @@ export default function Inventario() {
     if (f.fecha_ingreso > hoyISO()) return setErrorForm('La fecha de ingreso no puede ser futura.')
 
     if (modalLote?.id) {
-      update('lotes', modalLote.id, {
+      const cambios = {
         codigo: f.codigo.trim(),
         tipo_ave: f.tipo_ave,
         raza: f.raza.trim(),
         galpon_id: f.galpon_id,
+        fecha_nacimiento: f.fecha_nacimiento || '',
         fecha_ingreso: f.fecha_ingreso,
+        edad_ingreso_dias: f.edad_ingreso_dias ? Number(f.edad_ingreso_dias) : 0,
+        proveedor: f.proveedor?.trim() || '',
+        costo_compra: f.costo_compra ? Number(f.costo_compra) : 0,
+        moneda_compra: f.moneda_compra || 'USD',
+        notas: f.notas?.trim() || '',
+        documento_url: f.documento_url?.trim() || '',
         semana_inicio_postura: f.tipo_ave === 'ponedora' ? Number(f.semana_inicio_postura) || null : null,
         estado: f.estado
-      })
+      }
+      if (
+        modalLote.fecha_nacimiento !== cambios.fecha_nacimiento ||
+        modalLote.fecha_ingreso !== cambios.fecha_ingreso ||
+        Number(modalLote.edad_ingreso_dias || 0) !== cambios.edad_ingreso_dias
+      ) {
+        registrarAuditoria({
+          entidad: 'lotes',
+          entidad_id: modalLote.id,
+          accion: 'cambio_edad',
+          detalle: `Actualización de fechas/edad en lote ${cambios.codigo}`,
+          anterior: {
+            fecha_nacimiento: modalLote.fecha_nacimiento || '',
+            fecha_ingreso: modalLote.fecha_ingreso,
+            edad_ingreso_dias: modalLote.edad_ingreso_dias || 0
+          },
+          nuevo: {
+            fecha_nacimiento: cambios.fecha_nacimiento,
+            fecha_ingreso: cambios.fecha_ingreso,
+            edad_ingreso_dias: cambios.edad_ingreso_dias
+          },
+          usuario_id: user?.id
+        })
+      }
+      update('lotes', modalLote.id, cambios)
+      if (cambios.costo_compra > 0 && f.registrar_gasto === 'on') {
+        const gastoExistente = (data.finanzas || []).find(
+          (fin) => fin.lote_id === modalLote.id && fin.tipo === 'gasto' && fin.categoria === 'Compra de aves'
+        )
+        if (gastoExistente) {
+          update('finanzas', gastoExistente.id, {
+            monto: cambios.costo_compra,
+            moneda: cambios.moneda_compra,
+            fecha: cambios.fecha_ingreso,
+            linea: cambios.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras',
+            descripcion: `Compra lote ${cambios.codigo} (${modalLote.cantidad_inicial} aves)${cambios.proveedor ? ` · ${cambios.proveedor}` : ''}`
+          })
+        } else {
+          insert('finanzas', {
+            fecha: cambios.fecha_ingreso,
+            tipo: 'gasto',
+            categoria: 'Compra de aves',
+            descripcion: `Compra lote ${cambios.codigo} (${modalLote.cantidad_inicial} aves)${cambios.proveedor ? ` · ${cambios.proveedor}` : ''}`,
+            monto: cambios.costo_compra,
+            moneda: cambios.moneda_compra,
+            linea: cambios.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras',
+            lote_id: modalLote.id,
+            usuario_id: user?.id || 'u_admin'
+          })
+        }
+      }
     } else {
       const inicial = Number(f.cantidad_inicial)
       if (!inicial || inicial < 1) return setErrorForm('La cantidad inicial debe ser mayor a 0.')
+      const costoCompra = f.costo_compra ? Number(f.costo_compra) : 0
+      const monedaCompra = f.moneda_compra || 'USD'
       const lote = insert('lotes', {
         codigo: f.codigo.trim(),
         tipo_ave: f.tipo_ave,
         raza: f.raza.trim(),
         galpon_id: f.galpon_id,
+        fecha_nacimiento: f.fecha_nacimiento || '',
         fecha_ingreso: f.fecha_ingreso,
+        edad_ingreso_dias: f.edad_ingreso_dias ? Number(f.edad_ingreso_dias) : 0,
         cantidad_inicial: inicial,
         existencias: inicial,
+        proveedor: f.proveedor?.trim() || '',
+        costo_compra: costoCompra,
+        moneda_compra: monedaCompra,
+        notas: f.notas?.trim() || '',
+        documento_url: f.documento_url?.trim() || '',
         semana_inicio_postura:
           f.tipo_ave === 'ponedora' ? Number(f.semana_inicio_postura) || null : null,
         estado: 'activo'
@@ -168,6 +238,19 @@ export default function Inventario() {
         fecha: f.fecha_ingreso,
         usuario_id: user?.id || 'u_admin'
       })
+      if (costoCompra > 0 && f.registrar_gasto === 'on') {
+        insert('finanzas', {
+          fecha: f.fecha_ingreso,
+          tipo: 'gasto',
+          categoria: 'Compra de aves',
+          descripcion: `Compra lote ${lote.codigo} (${inicial} aves)${f.proveedor ? ` · ${f.proveedor.trim()}` : ''}`,
+          monto: costoCompra,
+          moneda: monedaCompra,
+          linea: lote.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras',
+          lote_id: lote.id,
+          usuario_id: user?.id || 'u_admin'
+        })
+      }
     }
     const esEdicion = Boolean(modalLote?.id)
     setModalLote(null)
@@ -213,11 +296,44 @@ export default function Inventario() {
   }
 
   function eliminarLote(lote) {
-    if (!confirm(`¿Eliminar el lote ${lote.codigo}?`)) return
+    if (!confirm(`¿Enviar el lote ${lote.codigo} a la papelera? Podrás restaurarlo después.`)) return
+    update('lotes', lote.id, { eliminado: true, eliminado_at: new Date().toISOString() })
+    registrarAuditoria({
+      entidad: 'lotes',
+      entidad_id: lote.id,
+      accion: 'papelera',
+      detalle: `Lote ${lote.codigo} enviado a papelera`,
+      anterior: { eliminado: false },
+      nuevo: { eliminado: true },
+      usuario_id: user?.id
+    })
+    setToastMsg('Lote enviado a papelera (puedes restaurarlo)')
+    bump()
+    setTimeout(() => setToastMsg(''), 3500)
+  }
+
+  function restaurarLoteEliminado(lote) {
+    update('lotes', lote.id, { eliminado: false, eliminado_at: '' })
+    registrarAuditoria({
+      entidad: 'lotes',
+      entidad_id: lote.id,
+      accion: 'restauracion',
+      detalle: `Lote ${lote.codigo} restaurado desde papelera`,
+      anterior: { eliminado: true },
+      nuevo: { eliminado: false },
+      usuario_id: user?.id
+    })
+    setToastMsg(`✓ Lote ${lote.codigo} restaurado`)
+    bump()
+    setTimeout(() => setToastMsg(''), 3500)
+  }
+
+  function eliminarLoteDefinitivo(lote) {
+    if (!confirm(`¿Eliminar DEFINITIVAMENTE el lote ${lote.codigo} y todos sus registros? Esta acción no se puede deshacer.`)) return
     data.produccion.filter((p) => p.lote_id === lote.id).forEach((p) => remove('produccion', p.id))
     data.movimientos.filter((m) => m.lote_id === lote.id).forEach((m) => remove('movimientos', m.id))
     remove('lotes', lote.id)
-    setToastMsg('Lote eliminado')
+    setToastMsg('Lote eliminado definitivamente')
     bump()
     setTimeout(() => setToastMsg(''), 3000)
   }
@@ -303,9 +419,9 @@ export default function Inventario() {
               icon={Layers}
             />
             <StatCard
-              label="Pollos Engorde"
+              label="Pollos de engorde vivos"
               value={totalEngorde.toLocaleString('es-CO')}
-              hint="Producción de carne"
+              hint="Línea engorde"
               tone="orange"
               icon={Bird}
             />
@@ -318,6 +434,36 @@ export default function Inventario() {
             />
           </div>
 
+          {lotesEliminados.length > 0 && esAdmin && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '10px' }}>
+              <button className="btn btn-outline btn-sm" onClick={() => setVerPapelera((v) => !v)}>
+                <Trash2 size={14} /> {verPapelera ? 'Volver a Lotes' : `Papelera (${lotesEliminados.length})`}
+              </button>
+            </div>
+          )}
+
+          {verPapelera ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {lotesEliminados.map((l) => (
+                <div key={l.id} className="card" style={{ padding: '14px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <div>
+                    <strong>{l.codigo}</strong> · {l.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'} · {l.raza || 'Sin raza'}
+                    <div className="muted" style={{ fontSize: '0.78rem' }}>
+                      {galponById[l.galpon_id]?.nombre} · Inicial: {l.cantidad_inicial} aves
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button className="btn btn-primary btn-sm" onClick={() => restaurarLoteEliminado(l)}>
+                      <RotateCcw size={13} /> Restaurar
+                    </button>
+                    <button className="btn btn-danger btn-sm" onClick={() => eliminarLoteDefinitivo(l)}>
+                      <Trash2 size={13} /> Borrar definitivo
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             {lotesFiltrados.length === 0 ? (
               <div className="card" style={{ textAlign: 'center', padding: '36px 16px' }}>
@@ -332,7 +478,9 @@ export default function Inventario() {
               </div>
             ) : (
               lotesFiltrados.map((l) => {
-                const pctMort = Number(mortalidadPct(l))
+                const stats = calcularEstadisticasLote(l, data.movimientos)
+                const edad = calcularEdadLote(l)
+                const pctMort = Number(stats.mortalidadPct.toFixed(1))
                 return (
                   <div key={l.id} className="card" style={{ padding: '16px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -342,64 +490,74 @@ export default function Inventario() {
                             {l.codigo}
                           </strong>
                           <Badge tone={TIPO_TONE[l.tipo_ave]}>
-                            {l.tipo_ave === 'ponedora' ? 'Ponedora' : 'Engorde'}
+                            {l.tipo_ave === 'ponedora' ? 'Ponedoras' : 'Engorde'}
                           </Badge>
                         </div>
                         <div className="muted" style={{ fontSize: '0.8rem', marginTop: '2px' }}>
-                          {galponById[l.galpon_id]?.nombre || 'Galpón'} · {l.raza}
+                          {galponById[l.galpon_id]?.nombre || 'Galpón'} · {l.raza || 'Sin raza'}
                         </div>
                       </div>
 
-                      <Badge tone={l.estado === 'activo' ? 'green' : 'gray'}>
-                        {l.estado === 'activo' ? 'Activo' : 'Finalizado'}
+                      <Badge tone={l.estado === 'activo' ? 'green' : l.estado === 'cerrado' ? 'gray' : 'blue'}>
+                        {l.estado === 'activo' ? 'Activo' : l.estado === 'cerrado' ? 'Cerrado' : 'Finalizado'}
                       </Badge>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', margin: '12px 0 6px' }}>
-                      <span style={{ fontSize: '1.6rem', fontWeight: 800, color: l.existencias > 0 ? '#047857' : 'var(--text-muted)' }}>
-                        {l.existencias.toLocaleString('es-CO')}
+                      <span style={{ fontSize: '1.6rem', fontWeight: 800, color: stats.vivas > 0 ? '#047857' : 'var(--text-muted)' }}>
+                        {stats.vivas.toLocaleString('es-CO')}
                       </span>
                       <span className="muted" style={{ fontSize: '0.85rem' }}>
-                        aves vivas (Inicial: {l.cantidad_inicial.toLocaleString('es-CO')})
+                        aves vivas (Inicial: {stats.inicial.toLocaleString('es-CO')})
                       </span>
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '0.78rem' }}>
-                      <span className="badge badge-gray">Edad: {edadSemanas(l.fecha_ingreso)} sem</span>
+                      <span className="badge badge-gray">Edad: {edad.texto}</span>
                       <span
                         className={`badge ${pctMort > 5 ? 'badge-red' : pctMort > 3 ? 'badge-gold' : 'badge-green'}`}
                       >
-                        {pctMort}% mortalidad
+                        {stats.bajas} bajas ({pctMort}%)
                       </span>
                       {l.tipo_ave === 'ponedora' && l.semana_inicio_postura && (
                         <span className="badge badge-blue">Postura: sem {l.semana_inicio_postura}</span>
                       )}
                     </div>
 
-                    {esAdmin && (
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px', marginTop: '12px', borderTop: '1px solid var(--border-subtle)', paddingTop: '10px' }}>
-                        <button
-                          className="btn btn-outline btn-sm"
-                          onClick={() => {
-                            setModalLote(l)
-                            setErrorForm('')
-                          }}
-                        >
-                          <Edit2 size={13} /> Editar
-                        </button>
-                        <button
-                          className="btn btn-danger btn-sm"
-                          onClick={() => eliminarLote(l)}
-                        >
-                          <Trash2 size={13} /> Eliminar
-                        </button>
-                      </div>
-                    )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginTop: '12px', borderTop: '1px solid var(--border-subtle)', paddingTop: '10px', flexWrap: 'wrap' }}>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setLoteDetalleId(l.id)}
+                      >
+                        <FileText size={13} /> Ficha y Movimientos
+                      </button>
+
+                      {esAdmin && (
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            className="btn btn-outline btn-sm"
+                            onClick={() => {
+                              setModalLote(l)
+                              setErrorForm('')
+                            }}
+                          >
+                            <Edit2 size={13} /> Editar
+                          </button>
+                          <button
+                            className="btn btn-danger btn-sm"
+                            onClick={() => eliminarLote(l)}
+                          >
+                            <Trash2 size={13} /> Eliminar
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )
               })
             )}
           </div>
+          )}
         </>
       )}
 
@@ -759,6 +917,14 @@ export default function Inventario() {
             </div>
 
             <div className="form-row">
+              <Field label="Fecha de Nacimiento" hint="Opcional si se conoce">
+                <input
+                  type="date"
+                  name="fecha_nacimiento"
+                  defaultValue={modalLote.fecha_nacimiento || ''}
+                  max={hoyISO()}
+                />
+              </Field>
               <Field label="Fecha de Ingreso a la Granja">
                 <input
                   type="date"
@@ -768,7 +934,18 @@ export default function Inventario() {
                   required
                 />
               </Field>
+              <Field label="Edad al Ingreso (días)" hint="Si no se conoce nacimiento">
+                <input
+                  type="number"
+                  min="0"
+                  name="edad_ingreso_dias"
+                  defaultValue={modalLote.edad_ingreso_dias ?? ''}
+                  placeholder="0"
+                />
+              </Field>
+            </div>
 
+            <div className="form-row">
               {!modalLote.id ? (
                 <Field label="Cantidad Inicial de Aves" hint="Total de aves recibidas">
                   <input
@@ -783,10 +960,51 @@ export default function Inventario() {
                 <Field label="Estado del Lote">
                   <select name="estado" defaultValue={modalLote.estado || 'activo'} required>
                     <option value="activo">Activo (En producción)</option>
-                    <option value="finalizado">Finalizado (Descarte / Venta)</option>
+                    <option value="finalizado">Finalizado</option>
+                    <option value="cerrado">Cerrado</option>
                   </select>
                 </Field>
               )}
+              <Field label="Proveedor" hint="Opcional">
+                <input
+                  name="proveedor"
+                  defaultValue={modalLote.proveedor || ''}
+                  placeholder="Ej.: Incubadora XYZ"
+                />
+              </Field>
+            </div>
+
+            <div className="form-row">
+              <Field label="Costo de Compra" hint="Opcional">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  name="costo_compra"
+                  defaultValue={modalLote.costo_compra ?? ''}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Moneda">
+                <select name="moneda_compra" defaultValue={modalLote.moneda_compra || 'USD'}>
+                  <option value="USD">USD ($)</option>
+                  <option value="Bs">Bolívares (Bs)</option>
+                </select>
+              </Field>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', marginBottom: '10px' }}>
+              <input type="checkbox" name="registrar_gasto" defaultChecked />
+              Reflejar costo de compra como gasto en Ingresos y Gastos (Resumen Financiero)
+            </label>
+
+            <div className="form-row">
+              <Field label="Notas" hint="Opcional">
+                <input name="notas" defaultValue={modalLote.notas || ''} placeholder="Observaciones del lote" />
+              </Field>
+              <Field label="Documento / Referencia" hint="Opcional (nombre o enlace)">
+                <input name="documento_url" defaultValue={modalLote.documento_url || ''} placeholder="Ej.: Factura #1042" />
+              </Field>
             </div>
 
             <div className="form-row">
@@ -832,6 +1050,20 @@ export default function Inventario() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {/* Modal Ficha Detallada del Lote */}
+      {loteDetalleId && data.lotes.find((x) => x.id === loteDetalleId) && (
+        <LoteDetalleModal
+          lote={data.lotes.find((x) => x.id === loteDetalleId)}
+          data={data}
+          onClose={() => setLoteDetalleId(null)}
+          onSaved={bump}
+          onNotify={(msg) => {
+            setToastMsg(msg)
+            setTimeout(() => setToastMsg(''), 3500)
+          }}
+        />
       )}
     </>
   )

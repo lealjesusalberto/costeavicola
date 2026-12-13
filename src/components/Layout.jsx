@@ -12,17 +12,23 @@ import {
   CheckCircle2,
   AlertCircle,
   Smartphone,
-  Syringe
+  Syringe,
+  Wheat,
+  Package,
+  DollarSign,
+  Settings
 } from 'lucide-react'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: Home },
-  { to: '/produccion', label: 'Huevos', icon: Egg },
-  { to: '/inventario', label: 'Aves', icon: Bird },
-  { to: '/vacunacion', label: 'Vacunación', icon: Syringe },
+  { to: '/lotes', label: 'Lotes de aves', icon: Bird },
+  { to: '/alimentacion', label: 'Alimentación', icon: Wheat },
+  { to: '/produccion', label: 'Producción de huevos', icon: Egg },
+  { to: '/inventario', label: 'Inventario', icon: Package },
+  { to: '/finanzas', label: 'Ingresos y gastos', icon: DollarSign },
   { to: '/reportes', label: 'Reportes', icon: BarChart3 },
-  { to: '/tareas', label: 'Tareas', icon: CheckSquare },
-  { to: '/usuarios', label: 'Usuarios', icon: Users, roles: ['admin'], desktopOnly: true }
+  { to: '/tareas', label: 'Alertas y tareas', icon: CheckSquare },
+  { to: '/configuracion', label: 'Configuración', icon: Settings, desktopOnly: true }
 ]
 
 export default function Layout() {
@@ -151,6 +157,14 @@ export default function Layout() {
                 <span className="install-label">Instalar</span>
               </button>
             )}
+
+            <button
+              className="topbar-circle-btn"
+              title="Configuración"
+              onClick={() => nav('/configuracion')}
+            >
+              <Settings size={16} />
+            </button>
 
             <button
               className="topbar-circle-btn"

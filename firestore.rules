@@ -1,0 +1,25 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    match /usuarios/{docId} { allow read, write: if isSignedIn(); }
+    match /galpones/{docId} { allow read, write: if isSignedIn(); }
+    match /lotes/{docId} { allow read, write: if isSignedIn(); }
+    match /produccion/{docId} { allow read, write: if isSignedIn(); }
+    match /movimientos/{docId} { allow read, write: if isSignedIn(); }
+    match /tareas/{docId} { allow read, write: if isSignedIn(); }
+    match /vacunaciones/{docId} { allow read, write: if isSignedIn(); }
+    match /insumos/{docId} { allow read, write: if isSignedIn(); }
+    match /movimientos_insumos/{docId} { allow read, write: if isSignedIn(); }
+    match /pesajes/{docId} { allow read, write: if isSignedIn(); }
+    match /etapas_alimento/{docId} { allow read, write: if isSignedIn(); }
+    match /finanzas/{docId} { allow read, write: if isSignedIn(); }
+    match /movimientos_huevos/{docId} { allow read, write: if isSignedIn(); }
+    match /configuracion/{docId} { allow read, write: if isSignedIn(); }
+    match /auditoria/{docId} { allow read, write: if isSignedIn(); }
+  }
+}

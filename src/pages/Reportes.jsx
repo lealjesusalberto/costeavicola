@@ -2,7 +2,9 @@ import { useMemo, useState, useEffect } from 'react'
 import { getDb } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, StatCard, Badge, EmptyState, DateRangeFilter } from '../components/ui'
-import { hoyISO, isoRelativo, formatFecha } from '../utils/format'
+import ReportesIntegrales, { calcularResumenIntegral } from '../components/ReportesIntegrales'
+import { hoyISO, isoRelativo, inicioMesISO, formatFecha, calcularEdadLote } from '../utils/format'
+import { calcularEstadisticasLote, resumenFinancieroLote } from '../utils/avicola'
 import {
   FileText,
   Calendar,
@@ -33,12 +35,13 @@ export default function Reportes() {
     }
   }, [])
 
-  const [tab, setTab] = useState('diario') // 'diario' | 'semanal' | 'mensual' | 'rango'
+  const [tab, setTab] = useState('general') // 'general' | 'por_linea' | 'por_lote' | 'diario' | 'semanal' | 'mensual' | 'rango'
   const [fechaDiaria, setFechaDiaria] = useState(hoyISO())
   const [fechaSemanal, setFechaSemanal] = useState(hoyISO())
   const [mesSeleccionado, setMesSeleccionado] = useState(hoyISO().slice(0, 7))
-  const [rangoDesde, setRangoDesde] = useState(isoRelativo(14))
+  const [rangoDesde, setRangoDesde] = useState(inicioMesISO())
   const [rangoHasta, setRangoHasta] = useState(hoyISO())
+  const [loteReporteId, setLoteReporteId] = useState('')
 
   const galponById = useMemo(
     () => Object.fromEntries((data?.galpones || []).map((g) => [g.id, g])),
@@ -229,7 +232,49 @@ export default function Reportes() {
     let filas = []
     let nombreArchivo = `reporte_recoleccion_${tab}_${hoyISO()}.csv`
 
-    if (tab === 'diario') {
+    if (tab === 'por_lote') {
+      const loteSel = loteReporteId ? (data.lotes || []).find((l) => l.id === loteReporteId) : (data.lotes || [])[0]
+      if (loteSel) {
+        const st = calcularEstadisticasLote(loteSel, data.movimientos || [])
+        const edad = calcularEdadLote(loteSel)
+        const finFilt = (data.finanzas || []).filter((f) => (!rangoDesde || f.fecha >= rangoDesde) && (!rangoHasta || f.fecha <= rangoHasta))
+        const insFilt = (data.movimientos_insumos || []).filter((m) => (!rangoDesde || m.fecha >= rangoDesde) && (!rangoHasta || m.fecha <= rangoHasta))
+        const fin = resumenFinancieroLote(loteSel.id, finFilt, insFilt)
+        nombreArchivo = `reporte_lote_${loteSel.codigo}_${rangoDesde || 'inicio'}_al_${rangoHasta || 'hoy'}.csv`
+        filas = [
+          ['Campo', 'Valor'],
+          ['Lote', loteSel.codigo],
+          ['Linea', loteSel.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'],
+          ['Edad', edad.texto],
+          ['Aves Iniciales', st.inicial],
+          ['Aves Vivas', st.vivas],
+          ['Bajas', st.bajas],
+          ['Mortalidad %', `${st.mortalidadPct.toFixed(1)}%`],
+          ['Retiradas / Vendidas', st.retiradas],
+          ['Alimento Consumido (kg)', fin.kgConsumidos.toFixed(1)],
+          ['Costo Alimento (USD)', fin.costoAlimento.USD.toFixed(2)],
+          ['Otros Gastos (USD)', fin.otrosGastos.USD.toFixed(2)],
+          ['Ingresos (USD)', fin.ingresos.USD.toFixed(2)],
+          ['Resultado (USD)', fin.resultado.USD.toFixed(2)],
+          ['Ingresos (Bs)', fin.ingresos.Bs.toFixed(2)],
+          ['Gastos Totales (Bs)', fin.gastosTotales.Bs.toFixed(2)],
+          ['Resultado (Bs)', fin.resultado.Bs.toFixed(2)]
+        ]
+      }
+    } else if (tab === 'general' || tab === 'por_linea') {
+      const res = calcularResumenIntegral(data, rangoDesde, rangoHasta)
+      nombreArchivo = `reporte_${tab}_${rangoDesde || 'inicio'}_al_${rangoHasta || 'hoy'}.csv`
+      filas = [
+        ['Concepto', 'USD', 'Bs'],
+        ['Ingresos Totales', res.ingresos.USD.toFixed(2), res.ingresos.Bs.toFixed(2)],
+        ['Gastos Operativos', res.gastosOperativos.USD.toFixed(2), res.gastosOperativos.Bs.toFixed(2)],
+        ['Costo Alimento Consumido', res.costoAlimentoConsumido.USD.toFixed(2), res.costoAlimentoConsumido.Bs.toFixed(2)],
+        ['Compras de Inventario', res.comprasInventario.USD.toFixed(2), res.comprasInventario.Bs.toFixed(2)],
+        ['Resultado Neto', res.resultadoNeto.USD.toFixed(2), res.resultadoNeto.Bs.toFixed(2)],
+        ['Resultado Engorde', res.engorde.resultado.USD.toFixed(2), res.engorde.resultado.Bs.toFixed(2)],
+        ['Resultado Ponedoras', res.ponedoras.resultado.USD.toFixed(2), res.ponedoras.resultado.Bs.toFixed(2)]
+      ]
+    } else if (tab === 'diario') {
       filas = [
         ['Fecha', 'Lote', 'Galpon', 'Total Huevos', 'Aptos', 'Rotos', 'Sucios', 'Panales (30u)']
       ]
@@ -317,11 +362,20 @@ export default function Reportes() {
       />
 
       <div className="tabs">
+        <button className={`tab-btn ${tab === 'general' ? 'active' : ''}`} onClick={() => setTab('general')}>
+          <BarChart3 size={16} /> General
+        </button>
+        <button className={`tab-btn ${tab === 'por_linea' ? 'active' : ''}`} onClick={() => setTab('por_linea')}>
+          <Layers size={16} /> Por Línea
+        </button>
+        <button className={`tab-btn ${tab === 'por_lote' ? 'active' : ''}`} onClick={() => setTab('por_lote')}>
+          <FileText size={16} /> Por Lote
+        </button>
         <button
           className={`tab-btn ${tab === 'diario' ? 'active' : ''}`}
           onClick={() => setTab('diario')}
         >
-          <Calendar size={18} /> Reporte Diario
+          <Calendar size={16} /> Huevos Diario
         </button>
         <button
           className={`tab-btn ${tab === 'semanal' ? 'active' : ''}`}
@@ -342,6 +396,19 @@ export default function Reportes() {
           <Calendar size={18} /> Rango Desde - Hasta
         </button>
       </div>
+
+      {(tab === 'general' || tab === 'por_linea' || tab === 'por_lote') && (
+        <ReportesIntegrales
+          modo={tab}
+          data={data}
+          desde={rangoDesde}
+          setDesde={setRangoDesde}
+          hasta={rangoHasta}
+          setHasta={setRangoHasta}
+          loteId={loteReporteId}
+          setLoteId={setLoteReporteId}
+        />
+      )}
 
       {/* ==================== REPORTE DIARIO ==================== */}
       {tab === 'diario' && (
