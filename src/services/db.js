@@ -1,6 +1,6 @@
 import seedData from '../data/db.json'
 import { firestore, syncDocToFirestore } from './firebase'
-import { collection, getDocs, doc, deleteDoc } from 'firebase/firestore'
+import { collection, getDocs, doc, deleteDoc, onSnapshot } from 'firebase/firestore'
 
 const DB_KEY = 'avicola_coste_db_v2'
 const SESSION_KEY = 'avicola_coste_sesion'
@@ -93,6 +93,16 @@ export function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 }
 
+function marcarSincronizadoLocal(coleccion, id) {
+  const db = getDb()
+  if (!Array.isArray(db[coleccion])) return
+  const i = db[coleccion].findIndex((x) => x.id === id)
+  if (i !== -1 && !db[coleccion][i].sincronizado_nube) {
+    db[coleccion][i].sincronizado_nube = true
+    localStorage.setItem(DB_KEY, JSON.stringify(db))
+  }
+}
+
 export function insert(coleccion, item) {
   const db = getDb()
   if (!Array.isArray(db[coleccion])) {
@@ -108,9 +118,11 @@ export function insert(coleccion, item) {
 
   // Sincronización transparente con Cloud Firestore
   if (firestore) {
-    syncDocToFirestore(coleccion, registro.id, registro).catch((err) => {
-      console.warn(`Firestore sync error (${coleccion}):`, err.message)
-    })
+    syncDocToFirestore(coleccion, registro.id, registro)
+      .then((ok) => { if (ok) marcarSincronizadoLocal(coleccion, registro.id) })
+      .catch((err) => {
+        console.warn(`Firestore sync error (${coleccion}):`, err.message)
+      })
   }
 
   return registro
@@ -126,9 +138,11 @@ export function update(coleccion, id, cambios) {
 
   // Sincronización transparente con Cloud Firestore
   if (firestore) {
-    syncDocToFirestore(coleccion, id, db[coleccion][i]).catch((err) => {
-      console.warn(`Firestore update error (${coleccion}/${id}):`, err.message)
-    })
+    syncDocToFirestore(coleccion, id, db[coleccion][i])
+      .then((ok) => { if (ok) marcarSincronizadoLocal(coleccion, id) })
+      .catch((err) => {
+        console.warn(`Firestore update error (${coleccion}/${id}):`, err.message)
+      })
   }
 
   return db[coleccion][i]
@@ -144,8 +158,8 @@ export function remove(coleccion, id) {
   if (firestore) {
     try {
       const docRef = doc(firestore, coleccion, String(id))
-      deleteDoc(docRef).catch(() => {})
-    } catch {}
+      deleteDoc(docRef).catch(() => { })
+    } catch { }
   }
 }
 
@@ -181,80 +195,114 @@ export function registrarAuditoria({ entidad, entidad_id, accion, detalle, anter
   })
 }
 
+const COLECCIONES_SYNC = [
+  'lotes',
+  'produccion',
+  'movimientos',
+  'tareas',
+  'galpones',
+  'vacunaciones',
+  'insumos',
+  'movimientos_insumos',
+  'pesajes',
+  'etapas_alimento',
+  'finanzas',
+  'movimientos_huevos',
+  'configuracion',
+  'auditoria'
+]
+
+function aplicarSnapshotColeccion(col, snapshot) {
+  const db = getDb()
+  const localItems = Array.isArray(db[col]) ? db[col] : []
+  let huboCambio = false
+
+  if (!snapshot.empty) {
+    const cloudMap = new Map()
+    snapshot.forEach((d) => {
+      cloudMap.set(d.id, { id: d.id, ...d.data(), sincronizado_nube: true })
+    })
+
+    const mergedMap = new Map()
+    for (const loc of localItems) {
+      if (!loc || !loc.id) continue
+      if (cloudMap.has(loc.id)) {
+        mergedMap.set(loc.id, { ...loc, ...cloudMap.get(loc.id), sincronizado_nube: true })
+      } else if (!loc.sincronizado_nube && !loc.updatedAt) {
+        mergedMap.set(loc.id, loc)
+        syncDocToFirestore(col, loc.id, { ...loc, sincronizado_nube: true })
+          .then((ok) => { if (ok) marcarSincronizadoLocal(col, loc.id) })
+          .catch(() => { })
+      }
+    }
+    for (const [id, cld] of cloudMap.entries()) {
+      if (!mergedMap.has(id)) mergedMap.set(id, cld)
+    }
+
+    const mergedList = Array.from(mergedMap.values())
+    if (JSON.stringify(mergedList) !== JSON.stringify(localItems)) {
+      db[col] = mergedList
+      huboCambio = true
+    }
+  } else {
+    const soloNuevosLocales = localItems.filter((item) => item && item.id && !item.sincronizado_nube && !item.updatedAt)
+    if (soloNuevosLocales.length !== localItems.length) {
+      db[col] = soloNuevosLocales
+      huboCambio = true
+    }
+    for (const item of soloNuevosLocales) {
+      syncDocToFirestore(col, item.id, { ...item, sincronizado_nube: true })
+        .then((ok) => { if (ok) marcarSincronizadoLocal(col, item.id) })
+        .catch(() => { })
+    }
+  }
+
+  if (huboCambio) saveDb(db)
+  return huboCambio
+}
+
+let unsubsTiempoReal = []
+
+export function detenerSyncTiempoReal() {
+  for (const unsub of unsubsTiempoReal) {
+    try { unsub() } catch { }
+  }
+  unsubsTiempoReal = []
+}
+
+export function iniciarSyncTiempoReal() {
+  if (!firestore || unsubsTiempoReal.length > 0) return
+  for (const col of COLECCIONES_SYNC) {
+    try {
+      const unsub = onSnapshot(
+        collection(firestore, col),
+        (snapshot) => {
+          aplicarSnapshotColeccion(col, snapshot)
+        },
+        () => { }
+      )
+      unsubsTiempoReal.push(unsub)
+    } catch { }
+  }
+}
+
 /**
  * Carga inicial y respaldo inteligente con Firestore (Merge bidireccional)
  */
 export async function syncFromFirestore() {
   if (!firestore) return false
-  const colecciones = [
-    'lotes',
-    'produccion',
-    'movimientos',
-    'tareas',
-    'galpones',
-    'vacunaciones',
-    'insumos',
-    'movimientos_insumos',
-    'pesajes',
-    'etapas_alimento',
-    'finanzas',
-    'movimientos_huevos',
-    'configuracion',
-    'auditoria'
-  ]
   let hayCambios = false
-  const db = getDb()
 
-  for (const col of colecciones) {
+  for (const col of COLECCIONES_SYNC) {
     try {
       const snapshot = await getDocs(collection(firestore, col))
-      if (!snapshot.empty) {
-        const cloudMap = new Map()
-        snapshot.forEach((d) => {
-          cloudMap.set(d.id, { id: d.id, ...d.data(), sincronizado_nube: true })
-        })
-
-        // Merge inteligente: respeta eliminaciones en la nube y conserva solo items locales aún no sincronizados
-        const localItems = Array.isArray(db[col]) ? db[col] : []
-        const mergedMap = new Map()
-
-        for (const loc of localItems) {
-          if (!loc || !loc.id) continue
-          if (cloudMap.has(loc.id)) {
-            mergedMap.set(loc.id, { ...loc, ...cloudMap.get(loc.id), sincronizado_nube: true })
-          } else if (!loc.sincronizado_nube && !loc.updatedAt) {
-            mergedMap.set(loc.id, loc)
-            syncDocToFirestore(col, loc.id, { ...loc, sincronizado_nube: true }).catch(() => {})
-          }
-        }
-        for (const [id, cld] of cloudMap.entries()) {
-          if (!mergedMap.has(id)) {
-            mergedMap.set(id, cld)
-          }
-        }
-
-        const mergedList = Array.from(mergedMap.values())
-        if (JSON.stringify(mergedList) !== JSON.stringify(localItems)) {
-          db[col] = mergedList
-          hayCambios = true
-        }
-      } else {
-        // Si la nube está vacía, eliminar los que ya venían de la nube (fueron borrados) y subir solo los nuevos locales
-        const localItems = Array.isArray(db[col]) ? db[col] : []
-        const soloNuevosLocales = localItems.filter((item) => item && item.id && !item.sincronizado_nube && !item.updatedAt)
-        if (soloNuevosLocales.length !== localItems.length) {
-          db[col] = soloNuevosLocales
-          hayCambios = true
-        }
-        for (const item of soloNuevosLocales) {
-          syncDocToFirestore(col, item.id, { ...item, sincronizado_nube: true }).catch(() => {})
-        }
+      if (aplicarSnapshotColeccion(col, snapshot)) {
+        hayCambios = true
       }
-    } catch (e) {
+    } catch {
       // Ignorar silenciosamente si las reglas de Firestore están bloqueadas
     }
   }
 
-  if (hayCambios) saveDb(db)
   return hayCambios
 }

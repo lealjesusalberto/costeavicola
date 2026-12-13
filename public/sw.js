@@ -1,5 +1,5 @@
 // Avícola Coste — Service Worker PWA
-const CACHE_NAME = 'avicola-coste-v7'
+const CACHE_NAME = 'avicola-coste-v8'
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -66,32 +66,16 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Recursos estáticos: Cache First con Network Fallback
+  // Recursos estáticos: Network First (sin caché constante entre PCs, con respaldo offline)
   event.respondWith(
-    caches.match(req).then((cachedResponse) => {
-      if (cachedResponse) {
-        // En segundo plano actualizar la cache (Stale-While-Revalidate)
-        fetch(req).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, networkResponse))
-          }
-        }).catch(() => { })
-        return cachedResponse
-      }
-
-      return fetch(req).then((networkResponse) => {
-        if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
-          return networkResponse
+    fetch(req)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          const responseToCache = networkResponse.clone()
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, responseToCache))
         }
-        const responseToCache = networkResponse.clone()
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(req, responseToCache)
-        })
         return networkResponse
-      }).catch(() => {
-        // Fallback básico para imágenes si falla
-        return cachedResponse
       })
-    })
+      .catch(() => caches.match(req))
   )
 })

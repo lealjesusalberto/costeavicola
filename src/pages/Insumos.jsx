@@ -43,12 +43,38 @@ export default function Insumos() {
   const [tab, setTab] = useState('productos')
   const [fCat, setFCat] = useState('')
   const [modalProd, setModalProd] = useState(null)
+  const [prodPresKg, setProdPresKg] = useState(40)
+  const [prodExistencia, setProdExistencia] = useState(0)
   const [modalMov, setModalMov] = useState(null) // { tipo, insumo_id? }
+  const [movPreview, setMovPreview] = useState({ insumo_id: '', cantidad: '', usar_sacos: false, costo_unitario: '', precio_es: 'presentacion', moneda: 'USD' })
   const [modalVentaPollo, setModalVentaPollo] = useState(null)
   const [ventaForm, setVentaForm] = useState({ fecha: hoyISO(), kg: '', precio_kg: '', moneda: 'USD', monto_total: '', observaciones: '' })
   const [errorForm, setErrorForm] = useState('')
   const config = getConfig()
   const tasaActiva = getTasaActiva(config)
+
+  function abrirModalProd(item = {}) {
+    setErrorForm('')
+    setProdPresKg(item.presentacion_kg ?? 40)
+    setProdExistencia(item.existencia_actual ?? 0)
+    setModalProd(item)
+  }
+
+  function abrirModalMov(init) {
+    setErrorForm('')
+    setConfirmarNegativo(false)
+    const prod = init.insumo_id ? insumoById[init.insumo_id] : null
+    const usarSacosDefault = !init.id && init.tipo === 'compra' && Number(prod?.presentacion_kg) > 0
+    setMovPreview({
+      insumo_id: init.insumo_id || '',
+      cantidad: init.cantidad ?? '',
+      usar_sacos: usarSacosDefault,
+      costo_unitario: '',
+      precio_es: prod?.costo_por || 'presentacion',
+      moneda: init.moneda || prod?.moneda || 'USD'
+    })
+    setModalMov(init)
+  }
 
   function abrirVentaPollo(item) {
     const kgInit = Number(item.existencia_actual) || 0
@@ -477,20 +503,20 @@ export default function Insumos() {
             <button
               className="btn btn-outline btn-sm"
               style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff', background: 'rgba(16,185,129,0.28)' }}
-              onClick={() => { setErrorForm(''); setConfirmarNegativo(false); setModalMov({ tipo: 'compra' }) }}
+              onClick={() => abrirModalMov({ tipo: 'compra' })}
             >
               <ArrowDownCircle size={15} /> + Compra
             </button>
             <button
               className="btn btn-outline btn-sm"
               style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff', background: 'rgba(59,130,246,0.28)' }}
-              onClick={() => { setErrorForm(''); setConfirmarNegativo(false); setModalMov({ tipo: 'consumo' }) }}
+              onClick={() => abrirModalMov({ tipo: 'consumo' })}
             >
               <ArrowUpCircle size={15} /> + Consumo Lote
             </button>
             <button
               className="btn btn-primary btn-sm"
-              onClick={() => { setErrorForm(''); setModalProd({}) }}
+              onClick={() => abrirModalProd({})}
             >
               <Plus size={15} /> Nuevo Producto
             </button>
@@ -610,13 +636,13 @@ export default function Insumos() {
                           <>
                             <button
                               className="btn btn-outline btn-sm"
-                              onClick={() => { setErrorForm(''); setConfirmarNegativo(false); setModalMov({ tipo: 'compra', insumo_id: item.id }) }}
+                              onClick={() => abrirModalMov({ tipo: 'compra', insumo_id: item.id })}
                             >
                               + Compra
                             </button>
                             <button
                               className="btn btn-outline btn-sm"
-                              onClick={() => { setErrorForm(''); setConfirmarNegativo(false); setModalMov({ tipo: 'consumo', insumo_id: item.id }) }}
+                              onClick={() => abrirModalMov({ tipo: 'consumo', insumo_id: item.id })}
                             >
                               - Consumo
                             </button>
@@ -630,7 +656,7 @@ export default function Insumos() {
                         </button>
                         {esAdmin && (
                           <>
-                            <button className="btn btn-outline btn-sm" onClick={() => { setErrorForm(''); setModalProd(item) }}>
+                            <button className="btn btn-outline btn-sm" onClick={() => abrirModalProd(item)}>
                               <Edit2 size={13} />
                             </button>
                             <button className="btn btn-danger btn-sm" onClick={() => eliminarProducto(item)}>
@@ -892,12 +918,42 @@ export default function Insumos() {
                 <input name="unidad" defaultValue={modalProd.unidad || 'kg'} placeholder="kg, unidad, frasco" required />
               </Field>
               <Field label="Kg por saco (si aplica)" hint="Para ver alimento en sacos y kg">
-                <input type="number" step="0.1" min="0" name="presentacion_kg" defaultValue={modalProd.presentacion_kg ?? 40} />
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  name="presentacion_kg"
+                  value={prodPresKg}
+                  onChange={(e) => setProdPresKg(e.target.value)}
+                />
               </Field>
             </div>
             <div className="form-row">
-              <Field label="Existencia actual">
-                <input type="number" step="0.01" name="existencia_actual" defaultValue={modalProd.existencia_actual ?? 0} required />
+              {Number(prodPresKg) > 0 && (
+                <Field label="Cantidad en sacos (auto-calcula kg)" hint={`Multiplica × ${prodPresKg} kg`}>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Ej.: 10"
+                    onChange={(e) => {
+                      const sacos = Number(e.target.value)
+                      if (!Number.isNaN(sacos)) {
+                        setProdExistencia(Number((sacos * (Number(prodPresKg) || 0)).toFixed(2)))
+                      }
+                    }}
+                  />
+                </Field>
+              )}
+              <Field label="Existencia actual (kg / u.)">
+                <input
+                  type="number"
+                  step="0.01"
+                  name="existencia_actual"
+                  value={prodExistencia}
+                  onChange={(e) => setProdExistencia(e.target.value)}
+                  required
+                />
               </Field>
               <Field label="Nivel mínimo (alerta)">
                 <input type="number" step="0.01" min="0" name="stock_minimo" defaultValue={modalProd.stock_minimo ?? 0} required />
@@ -957,11 +1013,26 @@ export default function Insumos() {
             </div>
 
             <Field label="Producto">
-              <select name="insumo_id" defaultValue={modalMov.insumo_id || ''} disabled={Boolean(modalMov.id)} required>
+              <select
+                name="insumo_id"
+                value={movPreview.insumo_id}
+                disabled={Boolean(modalMov.id)}
+                onChange={(e) => {
+                  const p = insumoById[e.target.value]
+                  setMovPreview((prev) => ({
+                    ...prev,
+                    insumo_id: e.target.value,
+                    usar_sacos: !modalMov.id && modalMov.tipo === 'compra' && Number(p?.presentacion_kg) > 0,
+                    precio_es: p?.costo_por || 'presentacion',
+                    moneda: p?.moneda || prev.moneda
+                  }))
+                }}
+                required
+              >
                 <option value="">Selecciona producto…</option>
                 {insumos.map((i) => (
                   <option key={i.id} value={i.id}>
-                    {i.nombre} (Disp: {i.existencia_actual} {i.unidad})
+                    {i.nombre} (Disp: {i.existencia_actual} {i.unidad}{i.presentacion_kg ? ` · ${i.presentacion_kg}kg/saco` : ''})
                   </option>
                 ))}
               </select>
@@ -991,20 +1062,44 @@ export default function Insumos() {
             )}
 
             <div className="form-row">
-              <Field label="Cantidad">
-                <input type="number" step="0.01" min="0.01" name="cantidad" defaultValue={modalMov.cantidad ?? ''} required />
+              <Field label={movPreview.usar_sacos ? 'Cantidad (en sacos)' : 'Cantidad'}>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  name="cantidad"
+                  value={movPreview.cantidad}
+                  onChange={(e) => setMovPreview((prev) => ({ ...prev, cantidad: e.target.value }))}
+                  required
+                />
               </Field>
               <Field label="Precio (saco o unidad)" hint="Déjalo vacío para usar el costo ref. del producto">
-                <input type="number" step="0.01" min="0" name="costo_unitario" defaultValue="" placeholder="Auto" />
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  name="costo_unitario"
+                  value={movPreview.costo_unitario}
+                  onChange={(e) => setMovPreview((prev) => ({ ...prev, costo_unitario: e.target.value }))}
+                  placeholder="Auto"
+                />
               </Field>
               <Field label="Ese precio es">
-                <select name="precio_es" defaultValue="presentacion">
+                <select
+                  name="precio_es"
+                  value={movPreview.precio_es}
+                  onChange={(e) => setMovPreview((prev) => ({ ...prev, precio_es: e.target.value }))}
+                >
                   <option value="presentacion">Por saco (divide ÷ kg)</option>
                   <option value="unidad">Por kg / unidad base</option>
                 </select>
               </Field>
               <Field label="Moneda">
-                <select name="moneda" defaultValue={modalMov.moneda || 'USD'}>
+                <select
+                  name="moneda"
+                  value={movPreview.moneda}
+                  onChange={(e) => setMovPreview((prev) => ({ ...prev, moneda: e.target.value }))}
+                >
                   <option value="USD">USD ($)</option>
                   <option value="Bs">Bolívares (Bs)</option>
                 </select>
@@ -1013,10 +1108,40 @@ export default function Insumos() {
 
             {!modalMov.id && (
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', marginBottom: '10px' }}>
-                <input type="checkbox" name="usar_sacos" />
-                Ingresar cantidad en sacos (multiplica por kg de presentación)
+                <input
+                  type="checkbox"
+                  name="usar_sacos"
+                  checked={Boolean(movPreview.usar_sacos)}
+                  onChange={(e) => setMovPreview((prev) => ({ ...prev, usar_sacos: e.target.checked }))}
+                />
+                Ingresar cantidad en sacos (multiplica automáticamente por kg por saco)
               </label>
             )}
+
+            {(() => {
+              const pSel = insumoById[movPreview.insumo_id]
+              const cantNum = Number(movPreview.cantidad) || 0
+              if (!pSel || cantNum <= 0) return null
+              const pres = Number(pSel.presentacion_kg) || 0
+              const totalBase = movPreview.usar_sacos && pres > 0 ? cantNum * pres : cantNum
+              const costoRef = costoPorUnidadBase(pSel)
+              let cUnit = Number(movPreview.costo_unitario) || 0
+              if (cUnit > 0 && movPreview.precio_es === 'presentacion' && pres > 0) cUnit = cUnit / pres
+              else if (!cUnit) cUnit = costoRef
+              const cTotal = totalBase * cUnit
+              return (
+                <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)', fontSize: '0.82rem' }}>
+                  <strong>Total calculado para inventario y reportes:</strong>{' '}
+                  <span style={{ color: '#047857', fontWeight: 700 }}>{totalBase.toLocaleString('es-CO')} {pSel.unidad}</span>
+                  {movPreview.usar_sacos && pres > 0 && (
+                    <span className="muted"> ({cantNum} sacos × {pres} kg)</span>
+                  )}
+                  {cTotal > 0 && (
+                    <span className="muted"> · Monto total: <strong>{formatMoneda(cTotal, movPreview.moneda)}</strong></span>
+                  )}
+                </div>
+              )
+            })()}
 
             {modalMov.tipo === 'compra' && !modalMov.id && (
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', marginBottom: '10px' }}>

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react'
-import { getDb, setSession, getSession, insert, syncFromFirestore } from '../services/db'
+import { getDb, setSession, getSession, insert, syncFromFirestore, iniciarSyncTiempoReal, detenerSyncTiempoReal } from '../services/db'
 import {
   isFirebaseConfigured,
   firebaseLoginEmail,
@@ -58,7 +58,9 @@ export function AuthProvider({ children }) {
           setSession(u.id)
           setUser(u)
           syncFromFirestore().catch(() => {})
+          iniciarSyncTiempoReal()
         } else {
+          detenerSyncTiempoReal()
           // Si no hay usuario de Firebase pero hay sesión local activa
           const sid = getSession()
           if (sid) {
