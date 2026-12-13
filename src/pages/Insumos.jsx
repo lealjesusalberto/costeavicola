@@ -251,6 +251,15 @@ export default function Insumos() {
       }
       update('movimientos_insumos', modalMov.id, cambios)
       update('insumos', prod.id, { existencia_actual: Number(nuevaExistencia.toFixed(3)) })
+      const finVinculada = (data.finanzas || []).find((fin) => fin.movimiento_insumo_id === modalMov.id)
+      if (finVinculada) {
+        update('finanzas', finVinculada.id, {
+          monto: costoTotal,
+          moneda,
+          fecha: f.fecha,
+          descripcion: `${modalMov.tipo === 'venta_inventario' ? 'Venta' : 'Compra inventario'}: ${prod.nombre} (${cantidad} ${prod.unidad})`
+        })
+      }
       registrarAuditoria({
         entidad: 'movimientos_insumos',
         entidad_id: modalMov.id,
@@ -389,6 +398,32 @@ export default function Insumos() {
     setToastMsg('✓ Venta registrada en Inventario y Finanzas')
     bump()
     setTimeout(() => setToastMsg(''), 3500)
+  }
+
+  function eliminarMovimientoInsumo(m) {
+    const prod = insumoById[m.insumo_id]
+    if (!confirm(`¿Eliminar este movimiento (${MOV_TIPOS[m.tipo]?.label || m.tipo})? Se revertirá el inventario y el balance vinculado.`)) return
+    if (prod) {
+      const deltaSigno = (t, dir) => (t === 'compra' || t === 'beneficio_entrada' || (t === 'merma' && dir === 'entrada') ? 1 : -1)
+      const revertido = (Number(prod.existencia_actual) || 0) - (Number(m.cantidad) || 0) * deltaSigno(m.tipo, m.direccion_ajuste)
+      update('insumos', prod.id, { existencia_actual: Number(revertido.toFixed(3)) })
+    }
+    ;(data.finanzas || [])
+      .filter((fin) => fin.movimiento_insumo_id === m.id)
+      .forEach((fin) => remove('finanzas', fin.id))
+    registrarAuditoria({
+      entidad: 'movimientos_insumos',
+      entidad_id: m.id,
+      accion: 'eliminacion',
+      detalle: `Eliminación movimiento inventario (${prod?.nombre || m.insumo_id}): ${m.cantidad} ${prod?.unidad || ''}`,
+      anterior: m,
+      nuevo: null,
+      usuario_id: user?.id
+    })
+    remove('movimientos_insumos', m.id)
+    setToastMsg('Movimiento eliminado y balance ajustado')
+    bump()
+    setTimeout(() => setToastMsg(''), 3000)
   }
 
   return (
@@ -767,13 +802,22 @@ export default function Insumos() {
                       )}
                     </div>
                     {esAdmin && (
-                      <button
-                        className="btn btn-outline btn-sm"
-                        title="Corregir movimiento"
-                        onClick={() => { setErrorForm(''); setConfirmarNegativo(false); setModalMov(m) }}
-                      >
-                        <Edit2 size={12} />
-                      </button>
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button
+                          className="btn btn-outline btn-sm"
+                          title="Corregir movimiento"
+                          onClick={() => { setErrorForm(''); setConfirmarNegativo(false); setModalMov(m) }}
+                        >
+                          <Edit2 size={12} />
+                        </button>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          title="Eliminar movimiento"
+                          onClick={() => eliminarMovimientoInsumo(m)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

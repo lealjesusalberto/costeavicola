@@ -307,6 +307,9 @@ export default function Finanzas() {
                   <Badge tone={m.linea === 'Engorde' ? 'orange' : m.linea === 'Ponedoras' ? 'blue' : 'gray'}>
                     {m.linea}
                   </Badge>
+                  {m.movimiento_insumo_id && <Badge tone="purple">Auto · Inventario</Badge>}
+                  {m.movimiento_huevo_id && <Badge tone="purple">Auto · Huevos</Badge>}
+                  {m.movimiento_id && <Badge tone="purple">Auto · Lote</Badge>}
                   <strong>{m.categoria}</strong>
                   <span className="muted" style={{ fontSize: '0.78rem' }}>{formatFecha(m.fecha)}</span>
                 </div>
@@ -340,6 +343,11 @@ export default function Finanzas() {
       {modal && (
         <Modal title={modal.id ? 'Editar Movimiento Financiero' : 'Nuevo Registro Financiero'} onClose={() => setModal(null)}>
           <form onSubmit={guardar}>
+            {!modal.id && (
+              <div className="alert alert-info" style={{ fontSize: '0.78rem', marginBottom: '10px', padding: '8px 10px', background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.25)', borderRadius: '8px' }}>
+                Las compras de alimento/insumos y ventas de pollo beneficiado o huevos se registran desde <strong>Inventario</strong> o <strong>Producción de huevos</strong> (y se reflejan aquí automáticamente). Usa este formulario para sueldos, servicios, transporte u otros movimientos sin inventario.
+              </div>
+            )}
             <div className="form-row">
               <Field label="Tipo">
                 <select

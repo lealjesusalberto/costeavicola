@@ -140,6 +140,16 @@ export default function Produccion() {
         usuario_id: user?.id
       })
       update('movimientos_huevos', modalSalida.id, cambios)
+      const finVinculada = (data.finanzas || []).find((fin) => fin.movimiento_huevo_id === modalSalida.id)
+      if (finVinculada) {
+        update('finanzas', finVinculada.id, {
+          fecha: f.fecha,
+          monto,
+          moneda,
+          lote_id: f.lote_id || '',
+          descripcion: `Venta de ${cantidad} huevos (${Math.floor(cantidad / 30)} cubetas)${f.observaciones ? ` · ${f.observaciones.trim()}` : ''}`
+        })
+      }
       setModalSalida(null)
       setToastMsg('✓ Salida corregida (registrado en historial)')
       bump()
@@ -181,6 +191,9 @@ export default function Produccion() {
 
   function eliminarSalidaHuevo(m) {
     if (!confirm('¿Eliminar este registro de salida de huevos?')) return
+    ;(data.finanzas || [])
+      .filter((fin) => fin.movimiento_huevo_id === m.id)
+      .forEach((fin) => remove('finanzas', fin.id))
     remove('movimientos_huevos', m.id)
     setToastMsg('Salida eliminada')
     bump()
