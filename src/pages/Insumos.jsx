@@ -50,6 +50,14 @@ export default function Insumos() {
   const [modalMov, setModalMov] = useState(null) // { tipo, insumo_id? }
   const [movPreview, setMovPreview] = useState({ insumo_id: '', cantidad: '', usar_sacos: false, costo_unitario: '', precio_es: 'presentacion', moneda: 'USD' })
   const [modalVentaPollo, setModalVentaPollo] = useState(null)
+  const [modalAjusteHuevos, setModalAjusteHuevos] = useState(false)
+  const [ajusteHuevosForm, setAjusteHuevosForm] = useState({
+    tipo: 'restar',
+    presentacion: 'unidades',
+    cantidad: '',
+    fecha: hoyISO(),
+    motivo: ''
+  })
   const [ventaForm, setVentaForm] = useState({
     fecha: hoyISO(),
     kg: '',
@@ -394,6 +402,72 @@ export default function Insumos() {
     setTimeout(() => setToastMsg(''), 3500)
   }
 
+  function abrirAjusteHuevos() {
+    setErrorForm('')
+    setConfirmarNegativo(false)
+    setAjusteHuevosForm({
+      tipo: 'restar',
+      presentacion: 'unidades',
+      cantidad: '',
+      fecha: hoyISO(),
+      motivo: ''
+    })
+    setModalAjusteHuevos(true)
+  }
+
+  function guardarAjusteHuevos(e) {
+    e.preventDefault()
+    const cantInput = Number(ajusteHuevosForm.cantidad)
+    if (!cantInput || cantInput <= 0) return setErrorForm('Ingresa una cantidad mayor a 0.')
+    if (!ajusteHuevosForm.motivo.trim()) return setErrorForm('El motivo del ajuste es obligatorio.')
+    if (ajusteHuevosForm.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
+
+    const factor = ajusteHuevosForm.presentacion === 'carton' ? 30 : ajusteHuevosForm.presentacion === 'medio_carton' ? 15 : 1
+    const unidades = Math.round(cantInput * factor)
+    const esResta = ajusteHuevosForm.tipo === 'restar'
+
+    if (esResta && unidades > huevosDisponibles && !confirmarNegativo) {
+      setConfirmarNegativo(true)
+      return setErrorForm(
+        `Advertencia: este ajuste descontaría ${unidades} u., dejando el inventario por debajo de 0 (disponible actual: ${huevosDisponibles} u.). Vuelve a pulsar "Guardar Ajuste" para confirmar.`
+      )
+    }
+
+    const cantidadMov = esResta ? unidades : -unidades
+    const presLabel =
+      ajusteHuevosForm.presentacion === 'carton'
+        ? `${cantInput} cartón(es)`
+        : ajusteHuevosForm.presentacion === 'medio_carton'
+          ? `${cantInput} medio cartón(es)`
+          : `${unidades} u.`
+
+    const mov = insert('movimientos_huevos', {
+      fecha: ajusteHuevosForm.fecha,
+      tipo: esResta ? 'ajuste_resta' : 'ajuste_suma',
+      cantidad: cantidadMov,
+      presentacion: ajusteHuevosForm.presentacion,
+      cantidad_presentacion: cantInput,
+      observaciones: `Ajuste inventario (${esResta ? '-' : '+'}${presLabel}): ${ajusteHuevosForm.motivo.trim()}`,
+      usuario_id: user?.id || 'u_admin'
+    })
+
+    registrarAuditoria({
+      entidad: 'movimientos_huevos',
+      entidad_id: mov.id,
+      accion: 'ajuste_inventario_huevos',
+      detalle: `Ajuste de huevos (${esResta ? '-' : '+'}${unidades} u.): ${ajusteHuevosForm.motivo.trim()}`,
+      anterior: { huevos_disponibles: huevosDisponibles },
+      nuevo: { huevos_disponibles: Math.max(0, huevosDisponibles - cantidadMov) },
+      usuario_id: user?.id
+    })
+
+    setModalAjusteHuevos(false)
+    setConfirmarNegativo(false)
+    setToastMsg(`✓ Ajuste de huevos registrado (${esResta ? '-' : '+'}${unidades} u.)`)
+    bump()
+    setTimeout(() => setToastMsg(''), 3500)
+  }
+
   function guardarVentaPollo(e) {
     e.preventDefault()
     if (!modalVentaPollo) return
@@ -450,6 +524,72 @@ export default function Insumos() {
     setConfirmarNegativo(false)
     setModalVentaPollo(null)
     setToastMsg('✓ Venta registrada en Inventario y Finanzas')
+    bump()
+    setTimeout(() => setToastMsg(''), 3500)
+  }
+
+  function abrirAjusteHuevos() {
+    setErrorForm('')
+    setConfirmarNegativo(false)
+    setAjusteHuevosForm({
+      tipo: 'restar',
+      presentacion: 'unidades',
+      cantidad: '',
+      fecha: hoyISO(),
+      motivo: ''
+    })
+    setModalAjusteHuevos(true)
+  }
+
+  function guardarAjusteHuevos(e) {
+    e.preventDefault()
+    const cantInput = Number(ajusteHuevosForm.cantidad)
+    if (!cantInput || cantInput <= 0) return setErrorForm('Ingresa una cantidad mayor a 0.')
+    if (!ajusteHuevosForm.motivo.trim()) return setErrorForm('El motivo del ajuste es obligatorio.')
+    if (ajusteHuevosForm.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
+
+    const factor = ajusteHuevosForm.presentacion === 'carton' ? 30 : ajusteHuevosForm.presentacion === 'medio_carton' ? 15 : 1
+    const unidades = Math.round(cantInput * factor)
+    const esResta = ajusteHuevosForm.tipo === 'restar'
+
+    if (esResta && unidades > huevosDisponibles && !confirmarNegativo) {
+      setConfirmarNegativo(true)
+      return setErrorForm(
+        `Advertencia: este ajuste descontaría ${unidades} u., dejando el inventario por debajo de 0 (disponible actual: ${huevosDisponibles} u.). Vuelve a pulsar "Guardar Ajuste" para confirmar.`
+      )
+    }
+
+    const cantidadMov = esResta ? unidades : -unidades
+    const presLabel =
+      ajusteHuevosForm.presentacion === 'carton'
+        ? `${cantInput} cartón(es)`
+        : ajusteHuevosForm.presentacion === 'medio_carton'
+          ? `${cantInput} medio cartón(es)`
+          : `${unidades} u.`
+
+    const mov = insert('movimientos_huevos', {
+      fecha: ajusteHuevosForm.fecha,
+      tipo: esResta ? 'ajuste_resta' : 'ajuste_suma',
+      cantidad: cantidadMov,
+      presentacion: ajusteHuevosForm.presentacion,
+      cantidad_presentacion: cantInput,
+      observaciones: `Ajuste inventario (${esResta ? '-' : '+'}${presLabel}): ${ajusteHuevosForm.motivo.trim()}`,
+      usuario_id: user?.id || 'u_admin'
+    })
+
+    registrarAuditoria({
+      entidad: 'movimientos_huevos',
+      entidad_id: mov.id,
+      accion: 'ajuste_inventario_huevos',
+      detalle: `Ajuste de huevos (${esResta ? '-' : '+'}${unidades} u.): ${ajusteHuevosForm.motivo.trim()}`,
+      anterior: { huevos_disponibles: huevosDisponibles },
+      nuevo: { huevos_disponibles: Math.max(0, huevosDisponibles - cantidadMov) },
+      usuario_id: user?.id
+    })
+
+    setModalAjusteHuevos(false)
+    setConfirmarNegativo(false)
+    setToastMsg(`✓ Ajuste de huevos registrado (${esResta ? '-' : '+'}${unidades} u.)`)
     bump()
     setTimeout(() => setToastMsg(''), 3500)
   }
@@ -514,6 +654,72 @@ export default function Insumos() {
       usuario_id: user?.id
     })
     setToastMsg(`✓ Gastos de ${nombreLote} revertidos`)
+    bump()
+    setTimeout(() => setToastMsg(''), 3500)
+  }
+
+  function abrirAjusteHuevos() {
+    setErrorForm('')
+    setConfirmarNegativo(false)
+    setAjusteHuevosForm({
+      tipo: 'restar',
+      presentacion: 'unidades',
+      cantidad: '',
+      fecha: hoyISO(),
+      motivo: ''
+    })
+    setModalAjusteHuevos(true)
+  }
+
+  function guardarAjusteHuevos(e) {
+    e.preventDefault()
+    const cantInput = Number(ajusteHuevosForm.cantidad)
+    if (!cantInput || cantInput <= 0) return setErrorForm('Ingresa una cantidad mayor a 0.')
+    if (!ajusteHuevosForm.motivo.trim()) return setErrorForm('El motivo del ajuste es obligatorio.')
+    if (ajusteHuevosForm.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
+
+    const factor = ajusteHuevosForm.presentacion === 'carton' ? 30 : ajusteHuevosForm.presentacion === 'medio_carton' ? 15 : 1
+    const unidades = Math.round(cantInput * factor)
+    const esResta = ajusteHuevosForm.tipo === 'restar'
+
+    if (esResta && unidades > huevosDisponibles && !confirmarNegativo) {
+      setConfirmarNegativo(true)
+      return setErrorForm(
+        `Advertencia: este ajuste descontaría ${unidades} u., dejando el inventario por debajo de 0 (disponible actual: ${huevosDisponibles} u.). Vuelve a pulsar "Guardar Ajuste" para confirmar.`
+      )
+    }
+
+    const cantidadMov = esResta ? unidades : -unidades
+    const presLabel =
+      ajusteHuevosForm.presentacion === 'carton'
+        ? `${cantInput} cartón(es)`
+        : ajusteHuevosForm.presentacion === 'medio_carton'
+          ? `${cantInput} medio cartón(es)`
+          : `${unidades} u.`
+
+    const mov = insert('movimientos_huevos', {
+      fecha: ajusteHuevosForm.fecha,
+      tipo: esResta ? 'ajuste_resta' : 'ajuste_suma',
+      cantidad: cantidadMov,
+      presentacion: ajusteHuevosForm.presentacion,
+      cantidad_presentacion: cantInput,
+      observaciones: `Ajuste inventario (${esResta ? '-' : '+'}${presLabel}): ${ajusteHuevosForm.motivo.trim()}`,
+      usuario_id: user?.id || 'u_admin'
+    })
+
+    registrarAuditoria({
+      entidad: 'movimientos_huevos',
+      entidad_id: mov.id,
+      accion: 'ajuste_inventario_huevos',
+      detalle: `Ajuste de huevos (${esResta ? '-' : '+'}${unidades} u.): ${ajusteHuevosForm.motivo.trim()}`,
+      anterior: { huevos_disponibles: huevosDisponibles },
+      nuevo: { huevos_disponibles: Math.max(0, huevosDisponibles - cantidadMov) },
+      usuario_id: user?.id
+    })
+
+    setModalAjusteHuevos(false)
+    setConfirmarNegativo(false)
+    setToastMsg(`✓ Ajuste de huevos registrado (${esResta ? '-' : '+'}${unidades} u.)`)
     bump()
     setTimeout(() => setToastMsg(''), 3500)
   }
@@ -618,6 +824,11 @@ export default function Insumos() {
                   <div className="muted" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
                     Recolectados aptos: <strong>{totalAptosHuevos.toLocaleString('es-CO')} u.</strong> · Salidas (ventas/consumos): <strong>{totalSalidasHuevos.toLocaleString('es-CO')} u.</strong>
                   </div>
+                </div>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button className="btn btn-outline btn-sm" onClick={abrirAjusteHuevos}>
+                    <SlidersHorizontal size={13} /> Ajustar
+                  </button>
                 </div>
               </div>
             </div>
@@ -1331,6 +1542,94 @@ export default function Insumos() {
             <div className="modal-foot">
               <button type="button" className="btn btn-outline" onClick={() => setModalVentaPollo(null)}>Cancelar</button>
               <button type="submit" className="btn btn-primary">Confirmar Venta</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {modalAjusteHuevos && (
+        <Modal
+          open={modalAjusteHuevos}
+          onClose={() => { setModalAjusteHuevos(false); setConfirmarNegativo(false) }}
+          title="Ajustar Inventario de Huevos"
+        >
+          <form onSubmit={guardarAjusteHuevos}>
+            <div className="card" style={{ padding: '10px 12px', marginBottom: '12px', background: 'var(--surface-secondary)', fontSize: '0.84rem' }}>
+              Existencia actual: <strong>{huevosDisponibles.toLocaleString('es-CO')} unidades</strong> ({huevosCartones} cartones + {huevosSueltos} u.)
+            </div>
+
+            <div className="form-row">
+              <Field label="Tipo de ajuste">
+                <select
+                  value={ajusteHuevosForm.tipo}
+                  onChange={(e) => { setConfirmarNegativo(false); setAjusteHuevosForm((p) => ({ ...p, tipo: e.target.value })) }}
+                >
+                  <option value="restar">Descontar (Merma / Rotura / Ajuste −)</option>
+                  <option value="sumar">Sumar (Corrección de conteo +)</option>
+                </select>
+              </Field>
+              <Field label="Fecha">
+                <input
+                  type="date"
+                  value={ajusteHuevosForm.fecha}
+                  onChange={(e) => setAjusteHuevosForm((p) => ({ ...p, fecha: e.target.value }))}
+                  max={hoyISO()}
+                  required
+                />
+              </Field>
+            </div>
+
+            <div className="form-row">
+              <Field label="Presentación">
+                <select
+                  value={ajusteHuevosForm.presentacion}
+                  onChange={(e) => { setConfirmarNegativo(false); setAjusteHuevosForm((p) => ({ ...p, presentacion: e.target.value })) }}
+                >
+                  <option value="unidades">Unidades sueltas (1 u.)</option>
+                  <option value="carton">Cartones (30 u.)</option>
+                  <option value="medio_carton">Medio cartón (15 u.)</option>
+                </select>
+              </Field>
+              <Field label="Cantidad">
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  value={ajusteHuevosForm.cantidad}
+                  onChange={(e) => { setConfirmarNegativo(false); setAjusteHuevosForm((p) => ({ ...p, cantidad: e.target.value })) }}
+                  placeholder="Ej.: 1"
+                  required
+                />
+              </Field>
+            </div>
+
+            {Number(ajusteHuevosForm.cantidad) > 0 && (() => {
+              const factor = ajusteHuevosForm.presentacion === 'carton' ? 30 : ajusteHuevosForm.presentacion === 'medio_carton' ? 15 : 1
+              const u = Math.round(Number(ajusteHuevosForm.cantidad) * factor)
+              const nuevoSaldo = ajusteHuevosForm.tipo === 'restar' ? huevosDisponibles - u : huevosDisponibles + u
+              return (
+                <div className="card" style={{ padding: '10px 12px', marginBottom: '12px', background: 'rgba(16, 185, 129, 0.08)', fontSize: '0.84rem' }}>
+                  Ajuste: <strong>{ajusteHuevosForm.tipo === 'restar' ? `-${u}` : `+${u}`} unidades</strong> · Nuevo saldo estimado:{' '}
+                  <strong style={{ color: nuevoSaldo < 0 ? '#dc2626' : '#047857' }}>
+                    {nuevoSaldo.toLocaleString('es-CO')} u. ({Math.floor(Math.max(0, nuevoSaldo) / 30)} cartones + {Math.max(0, nuevoSaldo) % 30} u.)
+                  </strong>
+                </div>
+              )
+            })()}
+
+            <Field label="Motivo del ajuste">
+              <input
+                value={ajusteHuevosForm.motivo}
+                onChange={(e) => setAjusteHuevosForm((p) => ({ ...p, motivo: e.target.value }))}
+                placeholder="Ej.: Huevos rotos en almacén, corrección de conteo físico, etc."
+                required
+              />
+            </Field>
+
+            {errorForm && <div className="alert alert-error">{errorForm}</div>}
+            <div className="modal-foot">
+              <button type="button" className="btn btn-outline" onClick={() => { setModalAjusteHuevos(false); setConfirmarNegativo(false) }}>Cancelar</button>
+              <button type="submit" className="btn btn-primary">Guardar Ajuste</button>
             </div>
           </form>
         </Modal>
