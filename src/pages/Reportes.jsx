@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
-import { getDb } from '../services/db'
+import { getDb, remove, registrarAuditoria } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, StatCard, Badge, EmptyState, DateRangeFilter } from '../components/ui'
 import ReportesIntegrales, { calcularResumenIntegral } from '../components/ReportesIntegrales'
@@ -15,7 +15,8 @@ import {
   Printer,
   BarChart3,
   CheckCircle,
-  AlertCircle
+  AlertCircle,
+  Trash2
 } from 'lucide-react'
 
 export default function Reportes() {
@@ -40,6 +41,8 @@ export default function Reportes() {
   const [fechaSemanal, setFechaSemanal] = useState(hoyISO())
   const [mesSeleccionado, setMesSeleccionado] = useState(hoyISO().slice(0, 7))
   const [verTodosMeses, setVerTodosMeses] = useState(true)
+  const [mesDesde, setMesDesde] = useState('')
+  const [mesHasta, setMesHasta] = useState('')
   const [rangoDesde, setRangoDesde] = useState(inicioMesISO())
   const [rangoHasta, setRangoHasta] = useState(hoyISO())
   const [loteReporteId, setLoteReporteId] = useState('')
@@ -53,10 +56,17 @@ export default function Reportes() {
     [data?.lotes]
   )
 
-  // Análisis global de todas las recolecciones
+  // Análisis global de todas las recolecciones (excluyendo lotes eliminados/huérfanos o en 0)
   const produccionesPermitidas = useMemo(() => {
-    return data?.produccion || []
-  }, [data?.produccion])
+    return (data?.produccion || []).filter((p) => {
+      if ((Number(p.total_huevos) || 0) <= 0) return false
+      if (p.lote_id) {
+        const lote = loteById[p.lote_id]
+        if (!lote || lote.eliminado) return false
+      }
+      return true
+    })
+  }, [data?.produccion, loteById])
 
   /* -------------------------------------------------------------
    * REPORTE DIARIO
@@ -179,6 +189,8 @@ export default function Reportes() {
     for (const p of produccionesPermitidas) {
       const mes = (p.fecha || '').slice(0, 7)
       if (!mes) continue
+      if (mesDesde && mes < mesDesde) continue
+      if (mesHasta && mes > mesHasta) continue
       if (!mapa[mes]) {
         mapa[mes] = { mes, total: 0, aptos: 0, rotos: 0, sucios: 0, dias: new Set() }
       }
@@ -208,7 +220,26 @@ export default function Reportes() {
         }
       })
     return lista
-  }, [produccionesPermitidas])
+  }, [produccionesPermitidas, mesDesde, mesHasta])
+
+  function eliminarMesProduccion(mes) {
+    const regs = (data?.produccion || []).filter((p) => (p.fecha || '').startsWith(mes))
+    if (regs.length === 0) return
+    if (!confirm(`¿Eliminar los ${regs.length} registro(s) de recolección del mes ${mes}? Esta acción limpiará ese mes del reporte.`)) return
+    for (const r of regs) {
+      remove('produccion', r.id)
+    }
+    registrarAuditoria({
+      entidad: 'produccion',
+      entidad_id: mes,
+      accion: 'limpieza_mes',
+      detalle: `Eliminación de ${regs.length} registros de producción del mes ${mes}`,
+      anterior: { registros: regs.length },
+      nuevo: null,
+      usuario_id: user?.id
+    })
+    setVersion((v) => v + 1)
+  }
 
   const totalGlobalHuevos = comparativaMeses.reduce((s, m) => s + m.total, 0)
   const aptosGlobalHuevos = comparativaMeses.reduce((s, m) => s + m.aptos, 0)
@@ -730,7 +761,19 @@ export default function Reportes() {
                   Mes específico
                 </button>
               </div>
-              {!verTodosMeses && (
+              {verTodosMeses ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span className="muted" style={{ fontSize: '0.82rem' }}>Desde:</span>
+                  <input type="month" value={mesDesde} onChange={(e) => setMesDesde(e.target.value)} style={{ width: 'auto' }} />
+                  <span className="muted" style={{ fontSize: '0.82rem' }}>Hasta:</span>
+                  <input type="month" value={mesHasta} onChange={(e) => setMesHasta(e.target.value)} style={{ width: 'auto' }} />
+                  {(mesDesde || mesHasta) && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => { setMesDesde(''); setMesHasta('') }}>
+                      Limpiar
+                    </button>
+                  )}
+                </div>
+              ) : (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <span className="muted">Seleccionar Mes:</span>
                   <input
@@ -810,17 +853,28 @@ export default function Reportes() {
                         <th style={{ textAlign: 'right' }}>Mermas</th>
                         <th style={{ textAlign: 'right' }}>Prom. Diario</th>
                         <th style={{ textAlign: 'center' }}>vs. Mes Anterior</th>
+                        {esAdmin && <th style={{ textAlign: 'right' }}>Acción</th>}
                       </tr>
                     </thead>
                     <tbody>
                       {comparativaMeses.length === 0 ? (
                         <tr>
-                          <td colSpan={7}><EmptyState>No hay registros de producción aún.</EmptyState></td>
+                          <td colSpan={esAdmin ? 8 : 7}><EmptyState>No hay registros de producción aún.</EmptyState></td>
                         </tr>
                       ) : (
                         [...comparativaMeses].reverse().map((m) => (
                           <tr key={m.mes}>
-                            <td><strong>{m.mes}</strong></td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '2px 8px', fontWeight: 700 }}
+                                onClick={() => { setMesSeleccionado(m.mes); setVerTodosMeses(false) }}
+                                title="Ver detalle del mes"
+                              >
+                                {m.mes}
+                              </button>
+                            </td>
                             <td style={{ textAlign: 'right', fontWeight: 700 }}>{m.total.toLocaleString('es-CO')}</td>
                             <td style={{ textAlign: 'right' }}>{m.cubetas.toLocaleString('es-CO')}</td>
                             <td style={{ textAlign: 'right', color: '#047857' }}>{m.aptos.toLocaleString('es-CO')} ({m.pctAptos}%)</td>
@@ -833,6 +887,18 @@ export default function Reportes() {
                                 </Badge>
                               ) : '-'}
                             </td>
+                            {esAdmin && (
+                              <td style={{ textAlign: 'right' }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-danger btn-sm"
+                                  title={`Eliminar registros de ${m.mes}`}
+                                  onClick={() => eliminarMesProduccion(m.mes)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         ))
                       )}
