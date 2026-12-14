@@ -240,6 +240,31 @@ export default function Produccion() {
     setForm({ ...form, total_huevos: String(a + r + s) })
   }
 
+  function actualizarConteoHuevos(campo, valor) {
+    setForm((prev) => {
+      const next = { ...prev, [campo]: valor }
+      const total = Number(next.total_huevos) || 0
+      const r = Number(next.rotos) || 0
+      const s = Number(next.sucios) || 0
+      const a = Number(next.aptos) || 0
+
+      if (campo === 'total_huevos') {
+        next.aptos = valor === '' ? '' : String(Math.max(0, total - r - s))
+      } else if (campo === 'rotos' || campo === 'sucios') {
+        if (total > 0) {
+          next.aptos = String(Math.max(0, total - r - s))
+        } else if (a > 0) {
+          next.total_huevos = String(a + r + s)
+        }
+      } else if (campo === 'aptos') {
+        if (total === 0 || a + r + s > total) {
+          next.total_huevos = String(a + r + s)
+        }
+      }
+      return next
+    })
+  }
+
   function guardar(e) {
     e.preventDefault()
     const total = Number(form.total_huevos) || 0
@@ -619,59 +644,14 @@ export default function Produccion() {
               </Field>
             </div>
 
-            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '14px', marginBottom: '14px', border: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <strong style={{ fontSize: '0.82rem' }}>Clasificación de Calidad:</strong>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  style={{ fontSize: '0.72rem', padding: '2px 8px' }}
-                  onClick={autocalcularTotal}
-                >
-                  Sumar al Total
-                </button>
-              </div>
-
-              <div className="form-row">
-                <Field label="Aptos (Comerciales)">
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={form.aptos}
-                    onChange={set('aptos')}
-                    required
-                  />
-                </Field>
-                <Field label="Rotos / Rajados">
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={form.rotos}
-                    onChange={set('rotos')}
-                  />
-                </Field>
-                <Field label="Sucios / Inviables">
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={form.sucios}
-                    onChange={set('sucios')}
-                  />
-                </Field>
-              </div>
-            </div>
-
             <div className="form-row">
-              <Field label="Total Recolectado">
+              <Field label="Total Recolectado" hint="Al ingresar rotos/sucios se descuentan de aquí para calcular Aptos">
                 <input
                   type="number"
                   min="1"
                   placeholder="0"
                   value={form.total_huevos}
-                  onChange={set('total_huevos')}
+                  onChange={(e) => actualizarConteoHuevos('total_huevos', e.target.value)}
                   required
                 />
               </Field>
@@ -691,6 +671,51 @@ export default function Produccion() {
                   </div>
                 </div>
               )}
+            </div>
+
+            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '14px', marginBottom: '14px', border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <strong style={{ fontSize: '0.82rem' }}>Clasificación de Calidad (Descuento Automático):</strong>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ fontSize: '0.72rem', padding: '2px 8px' }}
+                  onClick={autocalcularTotal}
+                >
+                  Sumar al Total
+                </button>
+              </div>
+
+              <div className="form-row">
+                <Field label="Aptos (Comerciales)">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={form.aptos}
+                    onChange={(e) => actualizarConteoHuevos('aptos', e.target.value)}
+                    required
+                  />
+                </Field>
+                <Field label="Rotos / Rajados">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={form.rotos}
+                    onChange={(e) => actualizarConteoHuevos('rotos', e.target.value)}
+                  />
+                </Field>
+                <Field label="Sucios / Inviables">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="0"
+                    value={form.sucios}
+                    onChange={(e) => actualizarConteoHuevos('sucios', e.target.value)}
+                  />
+                </Field>
+              </div>
             </div>
 
             <Field label="Observaciones">
