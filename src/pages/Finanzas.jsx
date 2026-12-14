@@ -484,21 +484,18 @@ export default function Finanzas() {
                 Conversión y Tasas ($ ↔ Bs)
               </strong>
               <div className="form-row">
-                <Field label="Tasa a usar">
+                <Field label="Tasa de referencia (API)">
                   <select value={convModal.fuenteTasa} onChange={(e) => actualizarConv('fuenteTasa', e.target.value)}>
-                    <option value="bcv">BCV Oficial ({config.tasa_bcv ? `Bs ${config.tasa_bcv}` : 'Sin tasa'})</option>
-                    <option value="usdt">USDT Binance ({(config.tasa_usdt_binance || config.tasa_paralelo) ? `Bs ${config.tasa_usdt_binance || config.tasa_paralelo}` : 'Sin tasa'})</option>
-                    <option value="manual">Tasa Manual</option>
+                    <option value="bcv">BCV Oficial ({config.tasa_bcv ? `Bs ${Number(config.tasa_bcv).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Sin tasa'})</option>
+                    <option value="usdt">USDT Binance ({(config.tasa_usdt_binance || config.tasa_paralelo) ? `Bs ${Number(config.tasa_usdt_binance || config.tasa_paralelo).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Sin tasa'})</option>
                   </select>
                 </Field>
-                <Field label="Valor de la tasa (Bs/USD)">
+                <Field label="Valor de la tasa (Bs/USD)" hint="Solo lectura (desde API)">
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={convModal.tasa}
-                    onChange={(e) => actualizarConv('tasa', e.target.value)}
-                    placeholder="Ej.: 939.32"
+                    type="text"
+                    disabled
+                    value={convModal.tasa ? `Bs ${Number(convModal.tasa).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}` : 'Sin tasa'}
+                    style={{ background: 'var(--surface-tertiary)', color: 'var(--text-secondary)' }}
                   />
                 </Field>
               </div>
@@ -506,7 +503,7 @@ export default function Finanzas() {
                 <Field label="Monto en USD ($)" hint={convModal.moneda === 'USD' ? 'Se guardará en USD' : 'Equivalente en USD'}>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0"
                     value={convModal.montoUSD}
                     onChange={(e) => actualizarConv('montoUSD', e.target.value)}
@@ -517,7 +514,7 @@ export default function Finanzas() {
                 <Field label="Monto en Bolívares (Bs)" hint={convModal.moneda === 'Bs' ? 'Se guardará en Bs' : 'Equivalente en Bs'}>
                   <input
                     type="number"
-                    step="0.01"
+                    step="any"
                     min="0"
                     value={convModal.montoBs}
                     onChange={(e) => actualizarConv('montoBs', e.target.value)}
