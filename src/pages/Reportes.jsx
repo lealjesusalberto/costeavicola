@@ -39,6 +39,7 @@ export default function Reportes() {
   const [fechaDiaria, setFechaDiaria] = useState(hoyISO())
   const [fechaSemanal, setFechaSemanal] = useState(hoyISO())
   const [mesSeleccionado, setMesSeleccionado] = useState(hoyISO().slice(0, 7))
+  const [verTodosMeses, setVerTodosMeses] = useState(true)
   const [rangoDesde, setRangoDesde] = useState(inicioMesISO())
   const [rangoHasta, setRangoHasta] = useState(hoyISO())
   const [loteReporteId, setLoteReporteId] = useState('')
@@ -169,6 +170,49 @@ export default function Reportes() {
       return { id, lote, galpon, ...val, posturaMedia, pctDelTotal }
     })
   }, [prodsMes, loteById, galponById, totalMes])
+
+  /* -------------------------------------------------------------
+   * COMPARATIVA GLOBAL TODOS LOS MESES
+   * ----------------------------------------------------------- */
+  const comparativaMeses = useMemo(() => {
+    const mapa = {}
+    for (const p of produccionesPermitidas) {
+      const mes = (p.fecha || '').slice(0, 7)
+      if (!mes) continue
+      if (!mapa[mes]) {
+        mapa[mes] = { mes, total: 0, aptos: 0, rotos: 0, sucios: 0, dias: new Set() }
+      }
+      mapa[mes].total += Number(p.total_huevos) || 0
+      mapa[mes].aptos += Number(p.aptos) || 0
+      mapa[mes].rotos += Number(p.rotos) || 0
+      mapa[mes].sucios += Number(p.sucios) || 0
+      mapa[mes].dias.add(p.fecha)
+    }
+    const lista = Object.values(mapa)
+      .sort((a, b) => a.mes.localeCompare(b.mes))
+      .map((m, idx, arr) => {
+        const prev = idx > 0 ? arr[idx - 1] : null
+        const diffPct = prev && prev.total > 0 ? (((m.total - prev.total) / prev.total) * 100).toFixed(1) : null
+        const diasUnicos = m.dias.size || 1
+        return {
+          mes: m.mes,
+          total: m.total,
+          aptos: m.aptos,
+          rotos: m.rotos,
+          sucios: m.sucios,
+          mermas: m.rotos + m.sucios,
+          cubetas: Math.floor(m.total / 30),
+          promedioDiario: Math.round(m.total / diasUnicos),
+          pctAptos: m.total > 0 ? ((m.aptos / m.total) * 100).toFixed(1) : '0.0',
+          diffPct
+        }
+      })
+    return lista
+  }, [produccionesPermitidas])
+
+  const totalGlobalHuevos = comparativaMeses.reduce((s, m) => s + m.total, 0)
+  const aptosGlobalHuevos = comparativaMeses.reduce((s, m) => s + m.aptos, 0)
+  const maxMesGlobal = Math.max(...comparativaMeses.map((m) => m.total), 1)
 
   /* -------------------------------------------------------------
    * REPORTE RANGO PERSONALIZADO (Desde - Hasta)
@@ -311,6 +355,22 @@ export default function Reportes() {
           d.rotos + d.sucios,
           Math.floor(d.total / 30),
           d.total > 0 ? `${Math.round((d.aptos / d.total) * 100)}%` : '0%'
+        ])
+      })
+    } else if (tab === 'mensual' && verTodosMeses) {
+      nombreArchivo = `comparativa_mensual_ponedoras_${hoyISO()}.csv`
+      filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', 'Variacion vs Mes Anterior']]
+      comparativaMeses.forEach((m) => {
+        filas.push([
+          m.mes,
+          m.total,
+          m.aptos,
+          `${m.pctAptos}%`,
+          m.rotos,
+          m.sucios,
+          m.cubetas,
+          m.promedioDiario,
+          m.diffPct !== null ? `${m.diffPct}%` : '-'
         ])
       })
     } else {
@@ -653,22 +713,136 @@ export default function Reportes() {
       {tab === 'mensual' && (
         <>
           <div className="card" style={{ marginBottom: '20px', padding: '16px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <span className="muted">Seleccionar Mes:</span>
-              <input
-                type="month"
-                value={mesSeleccionado}
-                onChange={(e) => setMesSeleccionado(e.target.value)}
-                style={{ width: 'auto' }}
-              />
-              <span className="badge badge-gold">
-                {new Date(mesSeleccionado + '-02').toLocaleDateString('es-CO', {
-                  month: 'long',
-                  year: 'numeric'
-                })}
-              </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${verTodosMeses ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setVerTodosMeses(true)}
+                >
+                  Todos los meses (Comparativa Global)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${!verTodosMeses ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setVerTodosMeses(false)}
+                >
+                  Mes específico
+                </button>
+              </div>
+              {!verTodosMeses && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span className="muted">Seleccionar Mes:</span>
+                  <input
+                    type="month"
+                    value={mesSeleccionado}
+                    onChange={(e) => setMesSeleccionado(e.target.value)}
+                    style={{ width: 'auto' }}
+                  />
+                  <span className="badge badge-gold">
+                    {new Date(mesSeleccionado + '-02').toLocaleDateString('es-CO', {
+                      month: 'long',
+                      year: 'numeric'
+                    })}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
+
+          {verTodosMeses ? (
+            <>
+              <div className="stat-grid">
+                <StatCard
+                  label="Producción Global Histórica"
+                  value={`${totalGlobalHuevos.toLocaleString('es-CO')} u.`}
+                  hint={`${Math.floor(totalGlobalHuevos / 30).toLocaleString('es-CO')} cartones totales`}
+                  tone="green"
+                  icon={Egg}
+                />
+                <StatCard
+                  label="Meses Registrados"
+                  value={comparativaMeses.length}
+                  hint={comparativaMeses.length > 0 ? `Promedio: ${Math.round(totalGlobalHuevos / comparativaMeses.length).toLocaleString('es-CO')} u./mes` : 'Sin datos'}
+                  tone="blue"
+                  icon={Calendar}
+                />
+                <StatCard
+                  label="% Aptos Global"
+                  value={totalGlobalHuevos > 0 ? `${((aptosGlobalHuevos / totalGlobalHuevos) * 100).toFixed(1)}%` : '0%'}
+                  hint={`${aptosGlobalHuevos.toLocaleString('es-CO')} huevos comerciales`}
+                  tone="gold"
+                  icon={CheckCircle}
+                />
+              </div>
+
+              {comparativaMeses.length > 0 && (
+                <div className="card" style={{ marginBottom: '20px' }}>
+                  <h2 style={{ marginBottom: '12px' }}>Comparativa Mensual de Producción</h2>
+                  <div className="chart-bar-wrap" style={{ height: '200px' }}>
+                    {comparativaMeses.map((m) => (
+                      <div key={m.mes} className="chart-bar-item">
+                        <span className="chart-value-tip">{m.total > 0 ? m.total.toLocaleString('es-CO') : ''}</span>
+                        <div
+                          className="chart-bar-fill"
+                          style={{ height: `${Math.max(6, Math.round((m.total / maxMesGlobal) * 100))}%` }}
+                          title={`${m.mes}: ${m.total} huevos (${m.cubetas} cartones)`}
+                        />
+                        <span className="chart-label">{m.mes}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+                  <h3>Tabla Comparativa Global por Mes</h3>
+                </div>
+                <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Mes</th>
+                        <th style={{ textAlign: 'right' }}>Total Huevos</th>
+                        <th style={{ textAlign: 'right' }}>Cartones (30u)</th>
+                        <th style={{ textAlign: 'right' }}>Aptos</th>
+                        <th style={{ textAlign: 'right' }}>Mermas</th>
+                        <th style={{ textAlign: 'right' }}>Prom. Diario</th>
+                        <th style={{ textAlign: 'center' }}>vs. Mes Anterior</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {comparativaMeses.length === 0 ? (
+                        <tr>
+                          <td colSpan={7}><EmptyState>No hay registros de producción aún.</EmptyState></td>
+                        </tr>
+                      ) : (
+                        [...comparativaMeses].reverse().map((m) => (
+                          <tr key={m.mes}>
+                            <td><strong>{m.mes}</strong></td>
+                            <td style={{ textAlign: 'right', fontWeight: 700 }}>{m.total.toLocaleString('es-CO')}</td>
+                            <td style={{ textAlign: 'right' }}>{m.cubetas.toLocaleString('es-CO')}</td>
+                            <td style={{ textAlign: 'right', color: '#047857' }}>{m.aptos.toLocaleString('es-CO')} ({m.pctAptos}%)</td>
+                            <td style={{ textAlign: 'right', color: '#dc2626' }}>{m.mermas.toLocaleString('es-CO')}</td>
+                            <td style={{ textAlign: 'right' }}>{m.promedioDiario.toLocaleString('es-CO')} u./d</td>
+                            <td style={{ textAlign: 'center' }}>
+                              {m.diffPct !== null ? (
+                                <Badge tone={Number(m.diffPct) >= 0 ? 'green' : 'red'}>
+                                  {Number(m.diffPct) >= 0 ? `+${m.diffPct}%` : `${m.diffPct}%`}
+                                </Badge>
+                              ) : '-'}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
 
           <div className="stat-grid">
             <StatCard
@@ -756,6 +930,8 @@ export default function Reportes() {
               </table>
             </div>
           </div>
+            </>
+          )}
         </>
       )}
 
