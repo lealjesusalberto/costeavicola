@@ -395,7 +395,7 @@ export default function Reportes() {
       })
     } else if (tab === 'mensual' && verTodosMeses) {
       nombreArchivo = `comparativa_mensual_ponedoras_${hoyISO()}.csv`
-      filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', '% Postura Diaria', 'Variacion vs Mes Anterior']]
+      filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', '% Postura Mensual', 'Variacion vs Mes Anterior']]
       comparativaMeses.forEach((m) => {
         filas.push([
           m.mes,
@@ -858,7 +858,7 @@ export default function Reportes() {
                         <th style={{ textAlign: 'right' }}>Aptos</th>
                         <th style={{ textAlign: 'right' }}>Mermas</th>
                         <th style={{ textAlign: 'right' }}>Prom. Diario</th>
-                        <th style={{ textAlign: 'center' }}>% Postura Diaria</th>
+                        <th style={{ textAlign: 'center' }}>% Postura Mensual</th>
                         <th style={{ textAlign: 'center' }}>vs. Mes Anterior</th>
                         {esAdmin && <th style={{ textAlign: 'right' }}>Acción</th>}
                       </tr>
@@ -931,9 +931,9 @@ export default function Reportes() {
                   icon={Egg}
                 />
                 <StatCard
-                  label="Promedio Diario del Mes"
+                  label="Promedio Diario y % Postura Mensual"
                   value={`${promedioDiarioMes.toLocaleString('es-CO')} u./día (${gallinasPonedorasActivas > 0 ? ((promedioDiarioMes / gallinasPonedorasActivas) * 100).toFixed(1) : '0.0'}%)`}
-                  hint={`Calculado sobre ${diasUnicosMes} días · ${gallinasPonedorasActivas.toLocaleString('es-CO')} ponedoras`}
+                  hint={`% postura mensual sobre ${diasUnicosMes} días · ${gallinasPonedorasActivas.toLocaleString('es-CO')} ponedoras`}
                   tone="gold"
                   icon={BarChart3}
                 />
