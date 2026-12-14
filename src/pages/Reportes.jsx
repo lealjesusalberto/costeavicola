@@ -3,7 +3,7 @@ import { getDb, remove, registrarAuditoria } from '../services/db'
 import { useAuth } from '../context/AuthContext'
 import { PageHeader, StatCard, Badge, EmptyState, DateRangeFilter } from '../components/ui'
 import ReportesIntegrales, { calcularResumenIntegral } from '../components/ReportesIntegrales'
-import { hoyISO, isoRelativo, inicioMesISO, formatFecha, calcularEdadLote } from '../utils/format'
+import { hoyISO, isoRelativo, inicioMesISO, formatFecha, formatMoneda, calcularEdadLote } from '../utils/format'
 import { calcularEstadisticasLote, resumenFinancieroLote } from '../utils/avicola'
 import {
   FileText,
@@ -210,6 +210,7 @@ export default function Reportes() {
         const posturaDiariaPct = gallinasPonedorasActivas > 0
           ? ((promDiario / gallinasPonedorasActivas) * 100).toFixed(1)
           : '0.0'
+        const finMes = calcularResumenIntegral(data, `${m.mes}-01`, `${m.mes}-31`)
         return {
           mes: m.mes,
           total: m.total,
@@ -220,12 +221,15 @@ export default function Reportes() {
           cubetas: Math.floor(m.total / 30),
           promedioDiario: promDiario,
           posturaDiariaPct,
+          gastosUSD: finMes.gastosTotalesReales.USD,
+          gastosBs: finMes.gastosTotalesReales.Bs,
+          ingresosUSD: finMes.ingresos.USD,
           pctAptos: m.total > 0 ? ((m.aptos / m.total) * 100).toFixed(1) : '0.0',
           diffPct
         }
       })
     return lista
-  }, [produccionesPermitidas, mesDesde, mesHasta, gallinasPonedorasActivas])
+  }, [produccionesPermitidas, mesDesde, mesHasta, gallinasPonedorasActivas, data])
 
   function eliminarMesProduccion(mes) {
     const regs = (data?.produccion || []).filter((p) => (p.fecha || '').startsWith(mes))
@@ -248,7 +252,18 @@ export default function Reportes() {
 
   const totalGlobalHuevos = comparativaMeses.reduce((s, m) => s + m.total, 0)
   const aptosGlobalHuevos = comparativaMeses.reduce((s, m) => s + m.aptos, 0)
+  const totalGlobalGastosUSD = comparativaMeses.reduce((s, m) => s + (m.gastosUSD || 0), 0)
   const maxMesGlobal = Math.max(...comparativaMeses.map((m) => m.total), 1)
+
+  const finMesSeleccionado = useMemo(
+    () => calcularResumenIntegral(data, `${mesSeleccionado}-01`, `${mesSeleccionado}-31`),
+    [data, mesSeleccionado]
+  )
+  const listaGastosMes = useMemo(() => {
+    return (data?.finanzas || [])
+      .filter((f) => f.tipo === 'gasto' && !f.es_compra_inventario && (f.fecha || '').startsWith(mesSeleccionado))
+      .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
+  }, [data?.finanzas, mesSeleccionado])
 
   /* -------------------------------------------------------------
    * REPORTE RANGO PERSONALIZADO (Desde - Hasta)
@@ -395,7 +410,7 @@ export default function Reportes() {
       })
     } else if (tab === 'mensual' && verTodosMeses) {
       nombreArchivo = `comparativa_mensual_ponedoras_${hoyISO()}.csv`
-      filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', '% Postura Mensual', 'Variacion vs Mes Anterior']]
+      filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', '% Postura Mensual', 'Gastos (USD)', 'Gastos (Bs)', 'Variacion vs Mes Anterior']]
       comparativaMeses.forEach((m) => {
         filas.push([
           m.mes,
@@ -407,6 +422,8 @@ export default function Reportes() {
           m.cubetas,
           m.promedioDiario,
           `${m.posturaDiariaPct}%`,
+          (m.gastosUSD || 0).toFixed(2),
+          (m.gastosBs || 0).toFixed(2),
           m.diffPct !== null ? `${m.diffPct}%` : '-'
         ])
       })
@@ -823,6 +840,13 @@ export default function Reportes() {
                   tone="gold"
                   icon={CheckCircle}
                 />
+                <StatCard
+                  label="Gastos Totales (USD)"
+                  value={formatMoneda(totalGlobalGastosUSD, 'USD')}
+                  hint="Suma de gastos en meses listados"
+                  tone="red"
+                  icon={AlertCircle}
+                />
               </div>
 
               {comparativaMeses.length > 0 && (
@@ -859,6 +883,7 @@ export default function Reportes() {
                         <th style={{ textAlign: 'right' }}>Mermas</th>
                         <th style={{ textAlign: 'right' }}>Prom. Diario</th>
                         <th style={{ textAlign: 'center' }}>% Postura Mensual</th>
+                        <th style={{ textAlign: 'right' }}>Gastos del Mes</th>
                         <th style={{ textAlign: 'center' }}>vs. Mes Anterior</th>
                         {esAdmin && <th style={{ textAlign: 'right' }}>Acción</th>}
                       </tr>
@@ -866,7 +891,7 @@ export default function Reportes() {
                     <tbody>
                       {comparativaMeses.length === 0 ? (
                         <tr>
-                          <td colSpan={esAdmin ? 8 : 7}><EmptyState>No hay registros de producción aún.</EmptyState></td>
+                          <td colSpan={esAdmin ? 9 : 8}><EmptyState>No hay registros de producción aún.</EmptyState></td>
                         </tr>
                       ) : (
                         [...comparativaMeses].reverse().map((m) => (
@@ -891,6 +916,10 @@ export default function Reportes() {
                               <Badge tone={Number(m.posturaDiariaPct) >= 80 ? 'green' : 'gold'}>
                                 {m.posturaDiariaPct}%
                               </Badge>
+                            </td>
+                            <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>
+                              {formatMoneda(m.gastosUSD || 0, 'USD')}
+                              {m.gastosBs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(m.gastosBs, 'Bs')}</div>}
                             </td>
                             <td style={{ textAlign: 'center' }}>
                               {m.diffPct !== null ? (
@@ -1001,6 +1030,50 @@ export default function Reportes() {
                                 {r.posturaMedia}%
                               </Badge>
                             </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: '20px' }}>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <h3>Gastos del Mes ({mesSeleccionado})</h3>
+                  <div style={{ display: 'flex', gap: '12px', fontSize: '0.84rem', flexWrap: 'wrap' }}>
+                    <span>Alimento consumido: <strong>{formatMoneda(finMesSeleccionado.costoAlimentoConsumido.USD, 'USD')}</strong></span>
+                    <span>Otros gastos: <strong>{formatMoneda(finMesSeleccionado.gastosOperativos.USD, 'USD')}</strong></span>
+                    <span style={{ color: '#dc2626' }}>Total gastos: <strong>{formatMoneda(finMesSeleccionado.gastosTotalesReales.USD, 'USD')}</strong></span>
+                    {finMesSeleccionado.gastosTotalesReales.Bs > 0 && (
+                      <span style={{ color: '#dc2626' }}>({formatMoneda(finMesSeleccionado.gastosTotalesReales.Bs, 'Bs')})</span>
+                    )}
+                  </div>
+                </div>
+                <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Fecha</th>
+                        <th>Línea</th>
+                        <th>Categoría</th>
+                        <th>Descripción</th>
+                        <th style={{ textAlign: 'right' }}>Monto</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {listaGastosMes.length === 0 ? (
+                        <tr>
+                          <td colSpan={5}><EmptyState>No hay gastos directos registrados en este mes (solo consumo de alimento si aplica).</EmptyState></td>
+                        </tr>
+                      ) : (
+                        listaGastosMes.map((g) => (
+                          <tr key={g.id}>
+                            <td>{formatFecha(g.fecha)}</td>
+                            <td><Badge tone={g.linea === 'Engorde' ? 'orange' : g.linea === 'Ponedoras' ? 'blue' : 'gray'}>{g.linea}</Badge></td>
+                            <td><strong>{g.categoria}</strong></td>
+                            <td>{g.descripcion}</td>
+                            <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 700 }}>{formatMoneda(g.monto, g.moneda || 'USD')}</td>
                           </tr>
                         ))
                       )}
