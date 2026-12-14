@@ -270,6 +270,108 @@ export default function Reportes() {
   }, [data?.finanzas, mesSeleccionado])
 
   /* -------------------------------------------------------------
+   * ENGORDE EN REPORTE MENSUAL CONSOLIDADO
+   * ----------------------------------------------------------- */
+  const engordeComparativaMeses = useMemo(() => {
+    const lotesEngorde = (data?.lotes || []).filter((l) => !l.eliminado && l.tipo_ave === 'engorde')
+    if (lotesEngorde.length === 0) return []
+    const idsEngorde = new Set(lotesEngorde.map((l) => l.id))
+    const mesesSet = new Set()
+
+    for (const l of lotesEngorde) {
+      const mIng = (l.fecha_ingreso || '').slice(0, 7)
+      if (mIng) mesesSet.add(mIng)
+      const mCierre = (l.fecha_cierre || '').slice(0, 7)
+      if (mCierre) mesesSet.add(mCierre)
+    }
+    for (const m of data?.movimientos || []) {
+      if (idsEngorde.has(m.lote_id) && m.fecha) mesesSet.add(m.fecha.slice(0, 7))
+    }
+    for (const c of data?.movimientos_insumos || []) {
+      if (c.tipo === 'consumo' && idsEngorde.has(c.lote_id) && c.fecha) mesesSet.add(c.fecha.slice(0, 7))
+    }
+    for (const f of data?.finanzas || []) {
+      if ((idsEngorde.has(f.lote_id) || f.linea === 'Engorde') && f.fecha) mesesSet.add(f.fecha.slice(0, 7))
+    }
+
+    return [...mesesSet]
+      .filter((mes) => (!mesDesde || mes >= mesDesde) && (!mesHasta || mes <= mesHasta))
+      .sort((a, b) => a.localeCompare(b))
+      .map((mes) => {
+        const finMes = calcularResumenIntegral(data, `${mes}-01`, `${mes}-31`)
+        const movsMes = (data?.movimientos || []).filter((m) => idsEngorde.has(m.lote_id) && (m.fecha || '').startsWith(mes))
+        const bajas = movsMes.filter((m) => m.tipo === 'mortalidad').reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+        const retiradas = movsMes.filter((m) => ['beneficio', 'venta', 'descarte'].includes(m.tipo)).reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+        const kgBeneficio = movsMes.filter((m) => ['beneficio', 'venta'].includes(m.tipo)).reduce((s, m) => s + (Number(m.peso_total_kg) || 0), 0)
+        const consumosMes = (data?.movimientos_insumos || []).filter((c) => c.tipo === 'consumo' && idsEngorde.has(c.lote_id) && (c.fecha || '').startsWith(mes))
+        const kgAlimento = consumosMes.reduce((s, c) => s + (Number(c.cantidad_kg) || 0), 0)
+        const lotesEnMes = lotesEngorde.filter((l) => {
+          const ing = (l.fecha_ingreso || '').slice(0, 7)
+          const cie = (l.fecha_cierre || '').slice(0, 7)
+          if (ing && ing > mes) return false
+          if (l.estado === 'cerrado' && cie && cie < mes) return false
+          return true
+        }).length
+
+        return {
+          mes,
+          lotesEnMes,
+          bajas,
+          retiradas,
+          kgBeneficio,
+          kgAlimento,
+          ingresosUSD: finMes.engorde.ingresos.USD,
+          ingresosBs: finMes.engorde.ingresos.Bs,
+          gastosUSD: finMes.engorde.gastos.USD,
+          gastosBs: finMes.engorde.gastos.Bs,
+          resultadoUSD: finMes.engorde.resultado.USD,
+          resultadoBs: finMes.engorde.resultado.Bs
+        }
+      })
+  }, [data, mesDesde, mesHasta])
+
+  const engordeLotesMes = useMemo(() => {
+    const lotesEngorde = (data?.lotes || []).filter((l) => !l.eliminado && l.tipo_ave === 'engorde')
+    const finMes = (data?.finanzas || []).filter((f) => (f.fecha || '').startsWith(mesSeleccionado))
+    const insMes = (data?.movimientos_insumos || []).filter((m) => (m.fecha || '').startsWith(mesSeleccionado))
+
+    return lotesEngorde
+      .filter((l) => {
+        const ing = (l.fecha_ingreso || '').slice(0, 7)
+        const cie = (l.fecha_cierre || '').slice(0, 7)
+        const tieneMovMes = (data?.movimientos || []).some((m) => m.lote_id === l.id && (m.fecha || '').startsWith(mesSeleccionado))
+        const tieneFinMes = finMes.some((f) => f.lote_id === l.id)
+        const tieneInsMes = insMes.some((m) => m.lote_id === l.id)
+        if (tieneMovMes || tieneFinMes || tieneInsMes) return true
+        if (ing && ing > mesSeleccionado) return false
+        if (l.estado === 'cerrado' && cie && cie < mesSeleccionado) return false
+        return true
+      })
+      .map((l) => {
+        const statsAcum = calcularEstadisticasLote(l, data?.movimientos || [])
+        const movsMesLote = (data?.movimientos || []).filter((m) => m.lote_id === l.id && (m.fecha || '').startsWith(mesSeleccionado))
+        const bajasMes = movsMesLote.filter((m) => m.tipo === 'mortalidad').reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+        const retiradasMes = movsMesLote.filter((m) => ['beneficio', 'venta', 'descarte'].includes(m.tipo)).reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+        const kgBeneficioMes = movsMesLote.filter((m) => ['beneficio', 'venta'].includes(m.tipo)).reduce((s, m) => s + (Number(m.peso_total_kg) || 0), 0)
+        const fin = resumenFinancieroLote(l.id, finMes, insMes)
+        const pesajes = (data?.pesajes || [])
+          .filter((p) => p.lote_id === l.id && (p.fecha || '') <= `${mesSeleccionado}-31`)
+          .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
+        return {
+          lote: l,
+          galpon: galponById[l.galpon_id],
+          edad: calcularEdadLote(l),
+          statsAcum,
+          bajasMes,
+          retiradasMes,
+          kgBeneficioMes,
+          ultimoPeso: pesajes[0]?.peso_promedio_kg || null,
+          fin
+        }
+      })
+  }, [data, mesSeleccionado, galponById])
+
+  /* -------------------------------------------------------------
    * REPORTE MENSUAL DE INGRESOS Y EGRESOS CON %
    * ----------------------------------------------------------- */
   const reporteIngresosEgresosMensual = useMemo(() => {
@@ -1163,6 +1265,70 @@ export default function Reportes() {
                   </table>
                 </div>
               </div>
+
+              <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: '20px' }}>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+                  <h3>Consolidado Mensual de Lotes de Engorde</h3>
+                </div>
+                <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Mes</th>
+                        <th style={{ textAlign: 'center' }}>Lotes en Mes</th>
+                        <th style={{ textAlign: 'right' }}>Bajas</th>
+                        <th style={{ textAlign: 'right' }}>Beneficiadas / Vendidas</th>
+                        <th style={{ textAlign: 'right' }}>Alimento (kg)</th>
+                        <th style={{ textAlign: 'right' }}>Ingresos</th>
+                        <th style={{ textAlign: 'right' }}>Gastos</th>
+                        <th style={{ textAlign: 'right' }}>Resultado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {engordeComparativaMeses.length === 0 ? (
+                        <tr>
+                          <td colSpan={8}><EmptyState>No hay actividad registrada en lotes de engorde.</EmptyState></td>
+                        </tr>
+                      ) : (
+                        [...engordeComparativaMeses].reverse().map((e) => (
+                          <tr key={e.mes}>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                style={{ padding: '2px 8px', fontWeight: 700 }}
+                                onClick={() => { setMesSeleccionado(e.mes); setVerTodosMeses(false) }}
+                                title="Ver detalle del mes"
+                              >
+                                {e.mes}
+                              </button>
+                            </td>
+                            <td style={{ textAlign: 'center' }}>{e.lotesEnMes}</td>
+                            <td style={{ textAlign: 'right', color: e.bajas > 0 ? '#dc2626' : 'inherit' }}>{e.bajas.toLocaleString('es-CO')}</td>
+                            <td style={{ textAlign: 'right' }}>
+                              {e.retiradas.toLocaleString('es-CO')} aves
+                              {e.kgBeneficio > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{e.kgBeneficio.toFixed(1)} kg</div>}
+                            </td>
+                            <td style={{ textAlign: 'right' }}>{e.kgAlimento.toFixed(1)} kg</td>
+                            <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>
+                              {formatMoneda(e.ingresosUSD, 'USD')}
+                              {e.ingresosBs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(e.ingresosBs, 'Bs')}</div>}
+                            </td>
+                            <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>
+                              {formatMoneda(e.gastosUSD, 'USD')}
+                              {e.gastosBs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(e.gastosBs, 'Bs')}</div>}
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: e.resultadoUSD >= 0 ? '#047857' : '#dc2626' }}>
+                              {formatMoneda(e.resultadoUSD, 'USD')}
+                              {e.resultadoBs !== 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(e.resultadoBs, 'Bs')}</div>}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </>
           ) : (
             <>
@@ -1245,6 +1411,72 @@ export default function Reportes() {
                               <Badge tone={Number(r.posturaMedia) >= 80 ? 'green' : 'gold'}>
                                 {r.posturaMedia}%
                               </Badge>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: '20px' }}>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+                  <h3>Lotes de Engorde en el Mes ({mesSeleccionado})</h3>
+                </div>
+                <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Lote</th>
+                        <th>Galpón / Estado</th>
+                        <th style={{ textAlign: 'right' }}>Inicial / Vivas</th>
+                        <th style={{ textAlign: 'right' }}>Bajas (Mes / Acum.)</th>
+                        <th style={{ textAlign: 'right' }}>Benef. / Vend. (Mes)</th>
+                        <th style={{ textAlign: 'right' }}>Últ. Peso Prom.</th>
+                        <th style={{ textAlign: 'right' }}>Alimento (Mes)</th>
+                        <th style={{ textAlign: 'right' }}>Otros Gastos</th>
+                        <th style={{ textAlign: 'right' }}>Ingresos</th>
+                        <th style={{ textAlign: 'right' }}>Resultado Mes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {engordeLotesMes.length === 0 ? (
+                        <tr>
+                          <td colSpan={10}>
+                            <EmptyState>No hubo lotes de engorde activos ni movimientos en {mesSeleccionado}.</EmptyState>
+                          </td>
+                        </tr>
+                      ) : (
+                        engordeLotesMes.map((item) => (
+                          <tr key={item.lote.id}>
+                            <td>
+                              <strong>{item.lote.codigo}</strong>
+                              <div className="muted" style={{ fontSize: '0.72rem' }}>{item.lote.raza || 'Engorde'} · {item.edad.texto}</div>
+                            </td>
+                            <td>
+                              {item.galpon?.nombre || '-'}
+                              <div><Badge tone={item.lote.estado === 'activo' ? 'green' : 'gray'}>{item.lote.estado}</Badge></div>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <strong>{item.statsAcum.vivas.toLocaleString('es-CO')}</strong> / {item.statsAcum.inicial.toLocaleString('es-CO')}
+                            </td>
+                            <td style={{ textAlign: 'right', color: item.bajasMes > 0 ? '#dc2626' : 'inherit' }}>
+                              {item.bajasMes} <span className="muted" style={{ fontSize: '0.72rem' }}>({item.statsAcum.bajas} · {item.statsAcum.mortalidadPct.toFixed(1)}%)</span>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              {item.retiradasMes}
+                              {item.kgBeneficioMes > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{item.kgBeneficioMes.toFixed(1)} kg</div>}
+                            </td>
+                            <td style={{ textAlign: 'right' }}>{item.ultimoPeso ? `${item.ultimoPeso} kg` : '-'}</td>
+                            <td style={{ textAlign: 'right' }}>
+                              {item.fin.kgConsumidos.toFixed(1)} kg
+                              <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(item.fin.costoAlimento.USD, 'USD')}</div>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>{formatMoneda(item.fin.otrosGastos.USD, 'USD')}</td>
+                            <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>{formatMoneda(item.fin.ingresos.USD, 'USD')}</td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: item.fin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>
+                              {formatMoneda(item.fin.resultado.USD, 'USD')}
                             </td>
                           </tr>
                         ))
