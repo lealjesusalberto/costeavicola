@@ -29,6 +29,7 @@ const CATEGORIAS = [
 const MOV_TIPOS = {
   compra: { label: 'Entrada por compra', tone: 'green' },
   consumo: { label: 'Consumo en lote', tone: 'blue' },
+  consumo_interno: { label: 'Consumo interno (sin pago)', tone: 'purple' },
   beneficio_entrada: { label: 'Entrada por beneficio (Preventa)', tone: 'blue' },
   venta_inventario: { label: 'Venta de pollo beneficiado', tone: 'green' },
   merma: { label: 'Merma / Ajuste', tone: 'orange' },
@@ -259,7 +260,8 @@ export default function Insumos() {
     } else if (!costoUnit) {
       costoUnit = costoBaseRef
     }
-    const costoTotal = Number(f.costo_total) || Number((cantidad * costoUnit).toFixed(2))
+    if (tipo === 'consumo_interno') costoUnit = 0
+    const costoTotal = tipo === 'consumo_interno' ? 0 : (Number(f.costo_total) || Number((cantidad * costoUnit).toFixed(2)))
     const moneda = f.moneda || prod.moneda || 'USD'
 
     if (modalMov?.id) {
@@ -515,6 +517,13 @@ export default function Insumos() {
               <ArrowUpCircle size={15} /> + Consumo Lote
             </button>
             <button
+              className="btn btn-outline btn-sm"
+              style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff', background: 'rgba(139,92,246,0.32)' }}
+              onClick={() => abrirModalMov({ tipo: 'consumo_interno' })}
+            >
+              <ArrowUpCircle size={15} /> + Consumo Interno
+            </button>
+            <button
               className="btn btn-primary btn-sm"
               onClick={() => abrirModalProd({})}
             >
@@ -648,6 +657,12 @@ export default function Insumos() {
                             </button>
                           </>
                         )}
+                        <button
+                          className="btn btn-outline btn-sm"
+                          onClick={() => abrirModalMov({ tipo: 'consumo_interno', insumo_id: item.id })}
+                        >
+                          Consumo Interno
+                        </button>
                         <button
                           className="btn btn-outline btn-sm"
                           onClick={() => { setErrorForm(''); setConfirmarNegativo(false); setModalMov({ tipo: 'merma', insumo_id: item.id }) }}
@@ -1002,6 +1017,7 @@ export default function Insumos() {
                 >
                   <option value="compra">Entrada por compra</option>
                   <option value="consumo">Consumo asignado a lote</option>
+                  <option value="consumo_interno">Consumo interno (sin pago)</option>
                   <option value="merma">Merma o ajuste</option>
                   <option value="transferencia">Transferencia</option>
                 </select>
@@ -1073,37 +1089,41 @@ export default function Insumos() {
                   required
                 />
               </Field>
-              <Field label="Precio (saco o unidad)" hint="Déjalo vacío para usar el costo ref. del producto">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  name="costo_unitario"
-                  value={movPreview.costo_unitario}
-                  onChange={(e) => setMovPreview((prev) => ({ ...prev, costo_unitario: e.target.value }))}
-                  placeholder="Auto"
-                />
-              </Field>
-              <Field label="Ese precio es">
-                <select
-                  name="precio_es"
-                  value={movPreview.precio_es}
-                  onChange={(e) => setMovPreview((prev) => ({ ...prev, precio_es: e.target.value }))}
-                >
-                  <option value="presentacion">Por saco (divide ÷ kg)</option>
-                  <option value="unidad">Por kg / unidad base</option>
-                </select>
-              </Field>
-              <Field label="Moneda">
-                <select
-                  name="moneda"
-                  value={movPreview.moneda}
-                  onChange={(e) => setMovPreview((prev) => ({ ...prev, moneda: e.target.value }))}
-                >
-                  <option value="USD">USD ($)</option>
-                  <option value="Bs">Bolívares (Bs)</option>
-                </select>
-              </Field>
+              {modalMov.tipo !== 'consumo_interno' && (
+                <>
+                  <Field label="Precio (saco o unidad)" hint="Déjalo vacío para usar el costo ref. del producto">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      name="costo_unitario"
+                      value={movPreview.costo_unitario}
+                      onChange={(e) => setMovPreview((prev) => ({ ...prev, costo_unitario: e.target.value }))}
+                      placeholder="Auto"
+                    />
+                  </Field>
+                  <Field label="Ese precio es">
+                    <select
+                      name="precio_es"
+                      value={movPreview.precio_es}
+                      onChange={(e) => setMovPreview((prev) => ({ ...prev, precio_es: e.target.value }))}
+                    >
+                      <option value="presentacion">Por saco (divide ÷ kg)</option>
+                      <option value="unidad">Por kg / unidad base</option>
+                    </select>
+                  </Field>
+                  <Field label="Moneda">
+                    <select
+                      name="moneda"
+                      value={movPreview.moneda}
+                      onChange={(e) => setMovPreview((prev) => ({ ...prev, moneda: e.target.value }))}
+                    >
+                      <option value="USD">USD ($)</option>
+                      <option value="Bs">Bolívares (Bs)</option>
+                    </select>
+                  </Field>
+                </>
+              )}
             </div>
 
             {!modalMov.id && (
@@ -1136,8 +1156,12 @@ export default function Insumos() {
                   {movPreview.usar_sacos && pres > 0 && (
                     <span className="muted"> ({cantNum} sacos × {pres} kg)</span>
                   )}
-                  {cTotal > 0 && (
-                    <span className="muted"> · Monto total: <strong>{formatMoneda(cTotal, movPreview.moneda)}</strong></span>
+                  {modalMov.tipo === 'consumo_interno' ? (
+                    <span className="muted"> · Consumo interno sin pago (no genera ingreso en finanzas)</span>
+                  ) : (
+                    cTotal > 0 && (
+                      <span className="muted"> · Monto total: <strong>{formatMoneda(cTotal, movPreview.moneda)}</strong></span>
+                    )
                   )}
                 </div>
               )
