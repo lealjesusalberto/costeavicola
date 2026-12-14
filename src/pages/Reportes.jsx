@@ -233,33 +233,37 @@ export default function Reportes() {
     let nombreArchivo = `reporte_recoleccion_${tab}_${hoyISO()}.csv`
 
     if (tab === 'por_lote') {
-      const loteSel = loteReporteId ? (data.lotes || []).find((l) => l.id === loteReporteId) : (data.lotes || [])[0]
-      if (loteSel) {
-        const st = calcularEstadisticasLote(loteSel, data.movimientos || [])
-        const edad = calcularEdadLote(loteSel)
-        const finFilt = (data.finanzas || []).filter((f) => (!rangoDesde || f.fecha >= rangoDesde) && (!rangoHasta || f.fecha <= rangoHasta))
-        const insFilt = (data.movimientos_insumos || []).filter((m) => (!rangoDesde || m.fecha >= rangoDesde) && (!rangoHasta || m.fecha <= rangoHasta))
-        const fin = resumenFinancieroLote(loteSel.id, finFilt, insFilt)
-        nombreArchivo = `reporte_lote_${loteSel.codigo}_${rangoDesde || 'inicio'}_al_${rangoHasta || 'hoy'}.csv`
-        filas = [
-          ['Campo', 'Valor'],
-          ['Lote', loteSel.codigo],
-          ['Linea', loteSel.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'],
-          ['Edad', edad.texto],
-          ['Aves Iniciales', st.inicial],
-          ['Aves Vivas', st.vivas],
-          ['Bajas', st.bajas],
-          ['Mortalidad %', `${st.mortalidadPct.toFixed(1)}%`],
-          ['Retiradas / Vendidas', st.retiradas],
-          ['Alimento Consumido (kg)', fin.kgConsumidos.toFixed(1)],
-          ['Costo Alimento (USD)', fin.costoAlimento.USD.toFixed(2)],
-          ['Otros Gastos (USD)', fin.otrosGastos.USD.toFixed(2)],
-          ['Ingresos (USD)', fin.ingresos.USD.toFixed(2)],
-          ['Resultado (USD)', fin.resultado.USD.toFixed(2)],
-          ['Ingresos (Bs)', fin.ingresos.Bs.toFixed(2)],
-          ['Gastos Totales (Bs)', fin.gastosTotales.Bs.toFixed(2)],
-          ['Resultado (Bs)', fin.resultado.Bs.toFixed(2)]
-        ]
+      const lotesBase = (data.lotes || []).filter((l) => !l.eliminado)
+      const lotesExport = loteReporteId ? lotesBase.filter((l) => l.id === loteReporteId) : lotesBase
+      const finFilt = (data.finanzas || []).filter((f) => (!rangoDesde || f.fecha >= rangoDesde) && (!rangoHasta || f.fecha <= rangoHasta))
+      const insFilt = (data.movimientos_insumos || []).filter((m) => (!rangoDesde || m.fecha >= rangoDesde) && (!rangoHasta || m.fecha <= rangoHasta))
+      nombreArchivo = `reporte_lotes_${rangoDesde || 'inicio'}_al_${rangoHasta || 'hoy'}.csv`
+      filas = [
+        ['Lote', 'Linea', 'Estado', 'Edad', 'Inicial', 'Vivas', 'Bajas', 'Mortalidad %', 'Retiradas', 'Alimento (kg)', 'Costo Alimento (USD)', 'Otros Gastos (USD)', 'Ingresos (USD)', 'Resultado (USD)', 'Ingresos (Bs)', 'Gastos (Bs)', 'Resultado (Bs)']
+      ]
+      for (const l of lotesExport) {
+        const st = calcularEstadisticasLote(l, data.movimientos || [])
+        const edad = calcularEdadLote(l)
+        const fin = resumenFinancieroLote(l.id, finFilt, insFilt)
+        filas.push([
+          l.codigo,
+          l.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras',
+          l.estado,
+          edad.texto,
+          st.inicial,
+          st.vivas,
+          st.bajas,
+          `${st.mortalidadPct.toFixed(1)}%`,
+          st.retiradas,
+          fin.kgConsumidos.toFixed(1),
+          fin.costoAlimento.USD.toFixed(2),
+          fin.otrosGastos.USD.toFixed(2),
+          fin.ingresos.USD.toFixed(2),
+          fin.resultado.USD.toFixed(2),
+          fin.ingresos.Bs.toFixed(2),
+          fin.gastosTotales.Bs.toFixed(2),
+          fin.resultado.Bs.toFixed(2)
+        ])
       }
     } else if (tab === 'general' || tab === 'por_linea') {
       const res = calcularResumenIntegral(data, rangoDesde, rangoHasta)

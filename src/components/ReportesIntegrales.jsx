@@ -129,18 +129,13 @@ export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta,
     .filter((i) => i.categoria === 'alimento')
     .reduce((s, i) => s + (Number(i.existencia_actual) || 0), 0)
 
-  // Datos por lote
-  const loteSel = loteId ? (data.lotes || []).find((l) => l.id === loteId) : (data.lotes || [])[0]
-  const loteStats = loteSel ? calcularEstadisticasLote(loteSel, data.movimientos || []) : null
-  const loteEdad = loteSel ? calcularEdadLote(loteSel) : null
+  // Datos por lote (excluyendo papelera; si no hay filtro de lote, muestra TODOS)
+  const lotesActivosYHistoricos = (data.lotes || []).filter((l) => !l.eliminado)
+  const lotesAMostrar = loteId
+    ? lotesActivosYHistoricos.filter((l) => l.id === loteId)
+    : lotesActivosYHistoricos
   const finanzasFiltradas = (data.finanzas || []).filter((f) => (!desde || f.fecha >= desde) && (!hasta || f.fecha <= hasta))
   const insumosFiltrados = (data.movimientos_insumos || []).filter((m) => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta))
-  const loteFin = loteSel ? resumenFinancieroLote(loteSel.id, finanzasFiltradas, insumosFiltrados) : null
-  const lotePesajes = loteSel
-    ? (data.pesajes || [])
-        .filter((p) => p.lote_id === loteSel.id && (!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta))
-        .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
-    : []
 
   return (
     <>
@@ -153,14 +148,11 @@ export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta,
         onReset={() => { setDesde(inicioMesISO()); setHasta(hoyISO()) }}
       >
         {modo === 'por_lote' && (
-          <select value={loteSel?.id || ''} onChange={(e) => setLoteId(e.target.value)} style={{ width: 'auto', padding: '7px 10px' }}>
-            {(data.lotes || []).length === 0 ? (
-              <option value="">Sin lotes</option>
-            ) : (
-              (data.lotes || []).map((l) => (
-                <option key={l.id} value={l.id}>{l.codigo} ({l.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'})</option>
-              ))
-            )}
+          <select value={loteId} onChange={(e) => setLoteId(e.target.value)} style={{ width: 'auto', padding: '7px 10px' }}>
+            <option value="">Todos los lotes ({lotesActivosYHistoricos.length})</option>
+            {lotesActivosYHistoricos.map((l) => (
+              <option key={l.id} value={l.id}>{l.codigo} ({l.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'})</option>
+            ))}
           </select>
         )}
       </DateRangeFilter>
@@ -236,49 +228,62 @@ export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta,
       )}
 
       {modo === 'por_lote' && (
-        !loteSel ? (
+        lotesAMostrar.length === 0 ? (
           <EmptyState>No hay lotes registrados para generar el reporte.</EmptyState>
         ) : (
-          <div className="card" style={{ padding: '16px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-              <div>
-                <h2>Lote {loteSel.codigo}</h2>
-                <span className="muted" style={{ fontSize: '0.82rem' }}>
-                  {loteSel.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'} · {galponById[loteSel.galpon_id]?.nombre} · Edad: {loteEdad.texto}
-                </span>
-              </div>
-              <Badge tone={loteSel.estado === 'activo' ? 'green' : 'gray'}>{loteSel.estado}</Badge>
-            </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {lotesAMostrar.map((loteItem) => {
+              const loteStats = calcularEstadisticasLote(loteItem, data.movimientos || [])
+              const loteEdad = calcularEdadLote(loteItem)
+              const loteFin = resumenFinancieroLote(loteItem.id, finanzasFiltradas, insumosFiltrados)
+              const lotePesajes = (data.pesajes || [])
+                .filter((p) => p.lote_id === loteItem.id && (!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta))
+                .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
 
-            <div className="grid-2">
-              <div style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <strong>Población</strong>
-                <div>Aves iniciales: <strong>{loteStats.inicial.toLocaleString('es-CO')}</strong></div>
-                <div>Aves vivas: <strong>{loteStats.vivas.toLocaleString('es-CO')}</strong></div>
-                <div>Bajas: <strong>{loteStats.bajas.toLocaleString('es-CO')} ({loteStats.mortalidadPct.toFixed(1)}%)</strong></div>
-                <div>Retiradas / vendidas: <strong>{loteStats.retiradas.toLocaleString('es-CO')}</strong></div>
-                {lotePesajes.length > 0 && (
-                  <div>Último peso promedio: <strong>{lotePesajes[0].peso_promedio_kg} kg</strong> ({formatFecha(lotePesajes[0].fecha)})</div>
-                )}
-              </div>
+              return (
+                <div key={loteItem.id} className="card" style={{ padding: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                    <div>
+                      <h2>Lote {loteItem.codigo}</h2>
+                      <span className="muted" style={{ fontSize: '0.82rem' }}>
+                        {loteItem.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'} · {galponById[loteItem.galpon_id]?.nombre} · Edad: {loteEdad.texto}
+                      </span>
+                    </div>
+                    <Badge tone={loteItem.estado === 'activo' ? 'green' : 'gray'}>{loteItem.estado}</Badge>
+                  </div>
 
-              <div style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                <strong>Finanzas del Período (USD)</strong>
-                <div>Alimento consumido: <strong>{loteFin.kgConsumidos.toFixed(1)} kg ({formatMoneda(loteFin.costoAlimento.USD, 'USD')})</strong></div>
-                <div>Otros gastos: <strong>{formatMoneda(loteFin.otrosGastos.USD, 'USD')}</strong></div>
-                <div>Ingresos: <strong style={{ color: '#047857' }}>{formatMoneda(loteFin.ingresos.USD, 'USD')}</strong></div>
-                <div>Ganancia o pérdida: <strong style={{ color: loteFin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>{formatMoneda(loteFin.resultado.USD, 'USD')}</strong></div>
-                {(loteFin.ingresos.Bs > 0 || loteFin.gastosTotales.Bs > 0) && (
-                  <>
-                    <strong style={{ marginTop: '6px' }}>Finanzas del Período (Bs)</strong>
-                    <div>Alimento consumido: <strong>{formatMoneda(loteFin.costoAlimento.Bs, 'Bs')}</strong></div>
-                    <div>Otros gastos: <strong>{formatMoneda(loteFin.otrosGastos.Bs, 'Bs')}</strong></div>
-                    <div>Ingresos: <strong style={{ color: '#047857' }}>{formatMoneda(loteFin.ingresos.Bs, 'Bs')}</strong></div>
-                    <div>Ganancia o pérdida: <strong style={{ color: loteFin.resultado.Bs >= 0 ? '#047857' : '#dc2626' }}>{formatMoneda(loteFin.resultado.Bs, 'Bs')}</strong></div>
-                  </>
-                )}
-              </div>
-            </div>
+                  <div className="grid-2">
+                    <div style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                      <strong>Población</strong>
+                      <div>Aves iniciales: <strong>{loteStats.inicial.toLocaleString('es-CO')}</strong></div>
+                      <div>Aves vivas: <strong>{loteStats.vivas.toLocaleString('es-CO')}</strong></div>
+                      <div>Bajas: <strong>{loteStats.bajas.toLocaleString('es-CO')} ({loteStats.mortalidadPct.toFixed(1)}%)</strong></div>
+                      <div>Retiradas / vendidas: <strong>{loteStats.retiradas.toLocaleString('es-CO')}</strong></div>
+                      {lotePesajes.length > 0 && (
+                        <div>Último peso promedio: <strong>{lotePesajes[0].peso_promedio_kg} kg</strong> ({formatFecha(lotePesajes[0].fecha)})</div>
+                      )}
+                    </div>
+
+                    <div style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                      <strong>Finanzas del Período (USD)</strong>
+                      <div>Alimento consumido: <strong>{loteFin.kgConsumidos.toFixed(1)} kg ({formatMoneda(loteFin.costoAlimento.USD, 'USD')})</strong></div>
+                      <div>Otros gastos: <strong>{formatMoneda(loteFin.otrosGastos.USD, 'USD')}</strong></div>
+                      <div>Ingresos: <strong style={{ color: '#047857' }}>{formatMoneda(loteFin.ingresos.USD, 'USD')}</strong></div>
+                      <div>Ganancia o pérdida: <strong style={{ color: loteFin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>{formatMoneda(loteFin.resultado.USD, 'USD')}</strong></div>
+                      {(loteFin.ingresos.Bs > 0 || loteFin.gastosTotales.Bs > 0) && (
+                        <>
+                          <strong style={{ marginTop: '6px' }}>Finanzas del Período (Bs)</strong>
+                          <div>Alimento consumido: <strong>{formatMoneda(loteFin.costoAlimento.Bs, 'Bs')}</strong></div>
+                          <div>Otros gastos: <strong>{formatMoneda(loteFin.otrosGastos.Bs, 'Bs')}</strong></div>
+                          <div>Ingresos: <strong style={{ color: '#047857' }}>{formatMoneda(loteFin.ingresos.Bs, 'Bs')}</strong></div>
+                          <div>Ganancia o pérdida: <strong style={{ color: loteFin.resultado.Bs >= 0 ? '#047857' : '#dc2626' }}>{formatMoneda(loteFin.resultado.Bs, 'Bs')}</strong></div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         )
       )}
