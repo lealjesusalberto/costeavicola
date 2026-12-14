@@ -111,11 +111,78 @@ export default function Finanzas() {
   const equivBsEnUSD = tasaActiva.valor > 0 ? totBs.resultado / tasaActiva.valor : 0
   const consolidadoUSD = totUSD.resultado + equivBsEnUSD
 
+  const [convModal, setConvModal] = useState({
+    fuenteTasa: 'bcv',
+    tasa: '',
+    montoUSD: '',
+    montoBs: '',
+    moneda: 'USD'
+  })
+
+  function obtenerValorTasaPorFuente(fuente) {
+    if (fuente === 'usdt') return Number(config.tasa_usdt_binance || config.tasa_paralelo) || 0
+    if (fuente === 'bcv') return Number(config.tasa_bcv) || 0
+    return Number(config.tasa_manual) || tasaActiva.valor || 0
+  }
+
+  function abrirModalFin(init) {
+    setErrorForm('')
+    const fuenteInit = config.tasa_fuente_activa === 'usdt' ? 'usdt' : 'bcv'
+    const tasaInit = Number(init.tasa_cambio) || obtenerValorTasaPorFuente(fuenteInit) || tasaActiva.valor || 0
+    const monInit = init.moneda || config.moneda_principal || 'USD'
+    const montoInit = Number(init.monto) || 0
+    let usdInit = ''
+    let bsInit = ''
+    if (montoInit > 0) {
+      if (monInit === 'Bs') {
+        bsInit = String(montoInit)
+        usdInit = tasaInit > 0 ? (montoInit / tasaInit).toFixed(2) : ''
+      } else {
+        usdInit = String(montoInit)
+        bsInit = tasaInit > 0 ? (montoInit * tasaInit).toFixed(2) : ''
+      }
+    }
+    setConvModal({
+      fuenteTasa: init.fuente_tasa || fuenteInit,
+      tasa: tasaInit > 0 ? String(tasaInit) : '',
+      montoUSD: usdInit,
+      montoBs: bsInit,
+      moneda: monInit
+    })
+    setModal(init)
+  }
+
+  function actualizarConv(campo, valor) {
+    setConvModal((prev) => {
+      const next = { ...prev, [campo]: valor }
+      if (campo === 'fuenteTasa') {
+        const nuevaTasa = obtenerValorTasaPorFuente(valor)
+        if (nuevaTasa > 0) next.tasa = String(nuevaTasa)
+      }
+      const tasaNum = Number(next.tasa) || 0
+      if (campo === 'montoUSD') {
+        const usd = Number(valor)
+        next.montoBs = !Number.isNaN(usd) && valor !== '' && tasaNum > 0 ? (usd * tasaNum).toFixed(2) : ''
+      } else if (campo === 'montoBs') {
+        const bs = Number(valor)
+        next.montoUSD = !Number.isNaN(bs) && valor !== '' && tasaNum > 0 ? (bs / tasaNum).toFixed(2) : ''
+      } else if ((campo === 'tasa' || campo === 'fuenteTasa') && tasaNum > 0) {
+        if (next.moneda === 'Bs' && next.montoBs !== '') {
+          next.montoUSD = ((Number(next.montoBs) || 0) / tasaNum).toFixed(2)
+        } else if (next.montoUSD !== '') {
+          next.montoBs = ((Number(next.montoUSD) || 0) * tasaNum).toFixed(2)
+        }
+      }
+      return next
+    })
+  }
+
   function guardar(e) {
     e.preventDefault()
     const f = Object.fromEntries(new FormData(e.target).entries())
-    const monto = Number(f.monto)
-    if (!monto || monto <= 0) return setErrorForm('Ingresa un monto mayor a 0.')
+    const moneda = convModal.moneda || 'USD'
+    const monto = moneda === 'Bs' ? Number(convModal.montoBs) : Number(convModal.montoUSD)
+    if (!monto || monto <= 0) return setErrorForm(`Ingresa un monto mayor a 0 en ${moneda}.`)
     if (!f.descripcion.trim()) return setErrorForm('La descripción es obligatoria.')
     if (f.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
 
@@ -125,7 +192,11 @@ export default function Finanzas() {
       categoria: f.categoria,
       descripcion: f.descripcion.trim(),
       monto,
-      moneda: f.moneda || 'USD',
+      moneda,
+      tasa_cambio: Number(convModal.tasa) || 0,
+      fuente_tasa: convModal.fuenteTasa || 'bcv',
+      monto_equivalente_usd: Number(convModal.montoUSD) || 0,
+      monto_equivalente_bs: Number(convModal.montoBs) || 0,
       linea: f.linea,
       lote_id: f.lote_id || '',
       metodo_pago: f.metodo_pago || '',
@@ -183,13 +254,13 @@ export default function Finanzas() {
             <button
               className="btn btn-outline btn-sm"
               style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff', background: 'rgba(239,68,68,0.28)' }}
-              onClick={() => { setErrorForm(''); setModal({ tipo: 'gasto', linea: 'General', moneda: config.moneda_principal || 'USD' }) }}
+              onClick={() => abrirModalFin({ tipo: 'gasto', linea: 'General', moneda: config.moneda_principal || 'USD' })}
             >
               <Plus size={15} /> + Gasto
             </button>
             <button
               className="btn btn-primary btn-sm"
-              onClick={() => { setErrorForm(''); setModal({ tipo: 'ingreso', linea: 'Ponedoras', moneda: config.moneda_principal || 'USD' }) }}
+              onClick={() => abrirModalFin({ tipo: 'ingreso', linea: 'Ponedoras', moneda: config.moneda_principal || 'USD' })}
             >
               <Plus size={15} /> + Ingreso
             </button>
@@ -321,12 +392,21 @@ export default function Finanzas() {
                 </div>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <strong style={{ fontSize: '1.05rem', color: m.tipo === 'ingreso' ? '#047857' : '#dc2626' }}>
-                  {m.tipo === 'ingreso' ? '+' : '-'}{formatMoneda(m.monto, m.moneda || 'USD')}
-                </strong>
+                <div style={{ textAlign: 'right' }}>
+                  <strong style={{ fontSize: '1.05rem', color: m.tipo === 'ingreso' ? '#047857' : '#dc2626' }}>
+                    {m.tipo === 'ingreso' ? '+' : '-'}{formatMoneda(m.monto, m.moneda || 'USD')}
+                  </strong>
+                  {(m.tasa_cambio > 0 || tasaActiva.valor > 0) && (
+                    <div className="muted" style={{ fontSize: '0.73rem' }}>
+                      ≈ {m.moneda === 'Bs'
+                        ? formatMoneda(m.monto_equivalente_usd || (m.monto / (m.tasa_cambio || tasaActiva.valor)), 'USD')
+                        : formatMoneda(m.monto_equivalente_bs || (m.monto * (m.tasa_cambio || tasaActiva.valor)), 'Bs')}
+                    </div>
+                  )}
+                </div>
                 {esAdmin && (
                   <div style={{ display: 'flex', gap: '4px' }}>
-                    <button className="btn btn-outline btn-sm" onClick={() => { setErrorForm(''); setModal(m) }}>
+                    <button className="btn btn-outline btn-sm" onClick={() => abrirModalFin(m)}>
                       <Edit2 size={12} />
                     </button>
                     <button className="btn btn-danger btn-sm" onClick={() => eliminar(m)}>
@@ -391,15 +471,61 @@ export default function Finanzas() {
                   ))}
                 </select>
               </Field>
-              <Field label="Monto">
-                <input type="number" step="0.01" min="0.01" name="monto" defaultValue={modal.monto ?? ''} required />
-              </Field>
-              <Field label="Moneda">
-                <select name="moneda" defaultValue={modal.moneda || 'USD'}>
-                  <option value="USD">USD ($)</option>
+              <Field label="Moneda de registro">
+                <select value={convModal.moneda} onChange={(e) => actualizarConv('moneda', e.target.value)}>
+                  <option value="USD">Dólares (USD $)</option>
                   <option value="Bs">Bolívares (Bs)</option>
                 </select>
               </Field>
+            </div>
+
+            <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)' }}>
+              <strong style={{ fontSize: '0.82rem', display: 'block', marginBottom: '6px' }}>
+                Conversión y Tasas ($ ↔ Bs)
+              </strong>
+              <div className="form-row">
+                <Field label="Tasa a usar">
+                  <select value={convModal.fuenteTasa} onChange={(e) => actualizarConv('fuenteTasa', e.target.value)}>
+                    <option value="bcv">BCV Oficial ({config.tasa_bcv ? `Bs ${config.tasa_bcv}` : 'Sin tasa'})</option>
+                    <option value="usdt">USDT Binance ({(config.tasa_usdt_binance || config.tasa_paralelo) ? `Bs ${config.tasa_usdt_binance || config.tasa_paralelo}` : 'Sin tasa'})</option>
+                    <option value="manual">Tasa Manual</option>
+                  </select>
+                </Field>
+                <Field label="Valor de la tasa (Bs/USD)">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={convModal.tasa}
+                    onChange={(e) => actualizarConv('tasa', e.target.value)}
+                    placeholder="Ej.: 939.32"
+                  />
+                </Field>
+              </div>
+              <div className="form-row">
+                <Field label="Monto en USD ($)" hint={convModal.moneda === 'USD' ? 'Se guardará en USD' : 'Equivalente en USD'}>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={convModal.montoUSD}
+                    onChange={(e) => actualizarConv('montoUSD', e.target.value)}
+                    placeholder="0.00"
+                    required={convModal.moneda === 'USD'}
+                  />
+                </Field>
+                <Field label="Monto en Bolívares (Bs)" hint={convModal.moneda === 'Bs' ? 'Se guardará en Bs' : 'Equivalente en Bs'}>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={convModal.montoBs}
+                    onChange={(e) => actualizarConv('montoBs', e.target.value)}
+                    placeholder="0.00"
+                    required={convModal.moneda === 'Bs'}
+                  />
+                </Field>
+              </div>
             </div>
 
             <Field label="Descripción">
