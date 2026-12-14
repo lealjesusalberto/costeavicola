@@ -116,7 +116,8 @@ export default function Finanzas() {
     tasa: '',
     montoUSD: '',
     montoBs: '',
-    moneda: 'USD'
+    moneda: 'USD',
+    categoria: ''
   })
 
   function obtenerValorTasaPorFuente(fuente) {
@@ -147,7 +148,8 @@ export default function Finanzas() {
       tasa: tasaInit > 0 ? String(tasaInit) : '',
       montoUSD: usdInit,
       montoBs: bsInit,
-      moneda: monInit
+      moneda: monInit,
+      categoria: init.categoria || ''
     })
     setModal(init)
   }
@@ -216,8 +218,72 @@ export default function Finanzas() {
       update('finanzas', modal.id, datos)
       setToastMsg('✓ Movimiento actualizado (guardado en historial)')
     } else {
-      insert('finanzas', { ...datos, usuario_id: user?.id || 'u_admin' })
-      setToastMsg('✓ Movimiento registrado')
+      let extraVinculo = {}
+
+      // Afectar inventario de huevos si es Venta de huevos con cantidad
+      if (datos.tipo === 'ingreso' && datos.categoria === 'Venta de huevos' && Number(f.inv_huevos_cant) > 0) {
+        const factor = f.inv_huevos_pres === 'carton' ? 30 : f.inv_huevos_pres === 'medio_carton' ? 15 : 1
+        const cantHuevos = Math.round(Number(f.inv_huevos_cant) * factor)
+        if (cantHuevos > 0) {
+          const movH = insert('movimientos_huevos', {
+            fecha: f.fecha,
+            tipo: 'venta',
+            lote_id: f.lote_id || '',
+            cantidad: cantHuevos,
+            presentacion: f.inv_huevos_pres || 'carton',
+            monto,
+            moneda,
+            observaciones: datos.descripcion,
+            usuario_id: user?.id || 'u_admin'
+          })
+          extraVinculo.movimiento_huevo_id = movH.id
+        }
+      }
+
+      // Afectar inventario de insumos o pollo beneficiado si se seleccionó producto y cantidad
+      if (f.inv_insumo_id && Number(f.inv_cant) > 0) {
+        const prod = (data.insumos || []).find((i) => i.id === f.inv_insumo_id)
+        if (prod) {
+          let cantInv = Number(f.inv_cant) || 0
+          if (f.inv_usar_sacos === 'on' && Number(prod.presentacion_kg) > 0) {
+            cantInv = cantInv * Number(prod.presentacion_kg)
+          }
+          const actual = Number(prod.existencia_actual) || 0
+          const esEntrada = datos.tipo === 'gasto'
+          const nuevaExist = Number((esEntrada ? actual + cantInv : actual - cantInv).toFixed(3))
+          const tipoMovInv = esEntrada ? 'compra' : 'venta_inventario'
+
+          const movI = insert('movimientos_insumos', {
+            insumo_id: prod.id,
+            tipo: tipoMovInv,
+            fecha: f.fecha,
+            cantidad: cantInv,
+            cantidad_kg: prod.categoria === 'alimento' || prod.categoria === 'pollo_beneficiado' ? cantInv : 0,
+            costo_unitario: cantInv > 0 ? Number((monto / cantInv).toFixed(4)) : 0,
+            costo_total: monto,
+            moneda,
+            lote_id: f.lote_id || prod.lote_id || '',
+            motivo: datos.descripcion,
+            observaciones: 'Vinculado desde Ingresos y Gastos',
+            usuario_id: user?.id || 'u_admin'
+          })
+
+          update('insumos', prod.id, {
+            existencia_actual: nuevaExist,
+            ...(prod.categoria === 'pollo_beneficiado' && !esEntrada ? { estado_preventa: nuevaExist <= 0 ? 'vendido' : 'preventa' } : {})
+          })
+
+          extraVinculo.movimiento_insumo_id = movI.id
+          if (esEntrada) extraVinculo.es_compra_inventario = true
+        }
+      }
+
+      insert('finanzas', { ...datos, ...extraVinculo, usuario_id: user?.id || 'u_admin' })
+      setToastMsg(
+        extraVinculo.movimiento_insumo_id || extraVinculo.movimiento_huevo_id
+          ? '✓ Movimiento registrado y reflejado en Inventario'
+          : '✓ Movimiento registrado'
+      )
     }
     setModal(null)
     bump()
@@ -226,6 +292,22 @@ export default function Finanzas() {
 
   function eliminar(m) {
     if (!confirm(`¿Eliminar "${m.descripcion}"?`)) return
+    if (m.movimiento_insumo_id) {
+      const movI = (data.movimientos_insumos || []).find((x) => x.id === m.movimiento_insumo_id)
+      if (movI) {
+        const prod = (data.insumos || []).find((i) => i.id === movI.insumo_id)
+        if (prod) {
+          const signo = movI.tipo === 'compra' ? 1 : -1
+          update('insumos', prod.id, {
+            existencia_actual: Number(((Number(prod.existencia_actual) || 0) - (Number(movI.cantidad) || 0) * signo).toFixed(3))
+          })
+        }
+        remove('movimientos_insumos', movI.id)
+      }
+    }
+    if (m.movimiento_huevo_id) {
+      remove('movimientos_huevos', m.movimiento_huevo_id)
+    }
     registrarAuditoria({
       entidad: 'finanzas',
       entidad_id: m.id,
@@ -464,7 +546,12 @@ export default function Finanzas() {
 
             <div className="form-row">
               <Field label="Categoría">
-                <select name="categoria" defaultValue={modal.categoria || ''} required>
+                <select
+                  name="categoria"
+                  value={convModal.categoria}
+                  onChange={(e) => setConvModal((prev) => ({ ...prev, categoria: e.target.value }))}
+                  required
+                >
                   <option value="">Selecciona categoría…</option>
                   {(modal.tipo === 'ingreso' ? CAT_INGRESOS : CAT_GASTOS).map((c) => (
                     <option key={c} value={c}>{c}</option>
@@ -524,6 +611,50 @@ export default function Finanzas() {
                 </Field>
               </div>
             </div>
+
+            {!modal.id && (
+              <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)' }}>
+                <strong style={{ fontSize: '0.82rem', display: 'block', marginBottom: '6px' }}>
+                  Vincular con Inventario (opcional)
+                </strong>
+                {modal.tipo === 'ingreso' && convModal.categoria === 'Venta de huevos' ? (
+                  <div className="form-row">
+                    <Field label="Presentación de huevos">
+                      <select name="inv_huevos_pres" defaultValue="carton">
+                        <option value="carton">Cartón (30 huevos)</option>
+                        <option value="medio_carton">Medio cartón (15 huevos)</option>
+                        <option value="unidades">Unidades sueltas</option>
+                      </select>
+                    </Field>
+                    <Field label="Cantidad a descontar" hint="Opcional (ej.: 2 cartones)">
+                      <input type="number" step="0.5" min="0" name="inv_huevos_cant" placeholder="0" />
+                    </Field>
+                  </div>
+                ) : (
+                  <>
+                    <div className="form-row">
+                      <Field label={modal.tipo === 'ingreso' ? 'Producto que sale de inventario' : 'Producto que entra a inventario'}>
+                        <select name="inv_insumo_id" defaultValue="">
+                          <option value="">No afectar inventario…</option>
+                          {(data.insumos || []).map((i) => (
+                            <option key={i.id} value={i.id}>
+                              {i.nombre} (Disp: {i.existencia_actual} {i.unidad}{i.presentacion_kg ? ` · ${i.presentacion_kg}kg/saco` : ''})
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Cantidad (kg / u. / sacos)">
+                        <input type="number" step="0.01" min="0" name="inv_cant" placeholder="0" />
+                      </Field>
+                    </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem' }}>
+                      <input type="checkbox" name="inv_usar_sacos" />
+                      La cantidad está en sacos (multiplica por kg del saco)
+                    </label>
+                  </>
+                )}
+              </div>
+            )}
 
             <Field label="Descripción">
               <input name="descripcion" defaultValue={modal.descripcion || ''} placeholder="Detalle del ingreso o gasto" required />
