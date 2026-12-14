@@ -16,7 +16,8 @@ import {
   BarChart3,
   CheckCircle,
   AlertCircle,
-  Trash2
+  Trash2,
+  DollarSign
 } from 'lucide-react'
 
 export default function Reportes() {
@@ -47,6 +48,7 @@ export default function Reportes() {
   const [rangoHasta, setRangoHasta] = useState(hoyISO())
   const [loteReporteId, setLoteReporteId] = useState('')
   const [filtrarLotePorFecha, setFiltrarLotePorFecha] = useState(false)
+  const [lineaFinReporte, setLineaFinReporte] = useState('todas')
 
   const galponById = useMemo(
     () => Object.fromEntries((data?.galpones || []).map((g) => [g.id, g])),
@@ -268,6 +270,181 @@ export default function Reportes() {
   }, [data?.finanzas, mesSeleccionado])
 
   /* -------------------------------------------------------------
+   * REPORTE MENSUAL DE INGRESOS Y EGRESOS CON %
+   * ----------------------------------------------------------- */
+  const reporteIngresosEgresosMensual = useMemo(() => {
+    const mesesSet = new Set()
+    for (const f of data?.finanzas || []) {
+      const mes = (f.fecha || '').slice(0, 7)
+      if (mes) mesesSet.add(mes)
+    }
+    for (const m of data?.movimientos_insumos || []) {
+      if (m.tipo !== 'consumo') continue
+      const mes = (m.fecha || '').slice(0, 7)
+      if (mes) mesesSet.add(mes)
+    }
+
+    const mesesOrdenados = [...mesesSet]
+      .filter((mes) => (!mesDesde || mes >= mesDesde) && (!mesHasta || mes <= mesHasta))
+      .sort((a, b) => a.localeCompare(b))
+
+    const catIngMap = {}
+    const catEgrMap = {}
+
+    const filasBase = mesesOrdenados.map((mes) => {
+      const finMes = (data?.finanzas || []).filter((f) => {
+        if (!(f.fecha || '').startsWith(mes)) return false
+        if (lineaFinReporte !== 'todas') {
+          const lin = f.linea || 'General'
+          if (lin !== lineaFinReporte) return false
+        }
+        return true
+      })
+
+      const consumosMes = (data?.movimientos_insumos || []).filter((m) => {
+        if (m.tipo !== 'consumo' || !(m.fecha || '').startsWith(mes)) return false
+        if (lineaFinReporte !== 'todas') {
+          const lote = loteById[m.lote_id]
+          const lin = lote ? (lote.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras') : 'General'
+          if (lin !== lineaFinReporte) return false
+        }
+        return true
+      })
+
+      let ingresosUSD = 0
+      let ingresosBs = 0
+      let otrosGastosUSD = 0
+      let otrosGastosBs = 0
+      let comprasUSD = 0
+      let comprasBs = 0
+
+      for (const f of finMes) {
+        const mon = f.moneda === 'Bs' ? 'Bs' : 'USD'
+        const monto = Number(f.monto) || 0
+        const cat = f.categoria || (f.tipo === 'ingreso' ? 'Otros ingresos' : 'Otros gastos')
+        if (f.tipo === 'ingreso') {
+          if (mon === 'Bs') ingresosBs += monto
+          else ingresosUSD += monto
+          if (!catIngMap[cat]) catIngMap[cat] = { categoria: cat, USD: 0, Bs: 0 }
+          catIngMap[cat][mon] += monto
+        } else {
+          if (f.es_compra_inventario) {
+            if (mon === 'Bs') comprasBs += monto
+            else comprasUSD += monto
+          } else {
+            if (mon === 'Bs') otrosGastosBs += monto
+            else otrosGastosUSD += monto
+            if (!catEgrMap[cat]) catEgrMap[cat] = { categoria: cat, USD: 0, Bs: 0 }
+            catEgrMap[cat][mon] += monto
+          }
+        }
+      }
+
+      let alimentoUSD = 0
+      let alimentoBs = 0
+      for (const c of consumosMes) {
+        const mon = c.moneda === 'Bs' ? 'Bs' : 'USD'
+        const costo = Number(c.costo_total) || 0
+        if (mon === 'Bs') alimentoBs += costo
+        else alimentoUSD += costo
+        if (!catEgrMap['Alimento / Insumos consumidos']) {
+          catEgrMap['Alimento / Insumos consumidos'] = { categoria: 'Alimento / Insumos consumidos', USD: 0, Bs: 0 }
+        }
+        catEgrMap['Alimento / Insumos consumidos'][mon] += costo
+      }
+
+      const egresosUSD = otrosGastosUSD + alimentoUSD
+      const egresosBs = otrosGastosBs + alimentoBs
+      const resultadoUSD = ingresosUSD - egresosUSD
+      const resultadoBs = ingresosBs - egresosBs
+
+      return {
+        mes,
+        ingresosUSD,
+        ingresosBs,
+        egresosUSD,
+        egresosBs,
+        alimentoUSD,
+        alimentoBs,
+        otrosGastosUSD,
+        otrosGastosBs,
+        comprasUSD,
+        comprasBs,
+        resultadoUSD,
+        resultadoBs
+      }
+    })
+
+    const totalIngresosUSD = filasBase.reduce((s, r) => s + r.ingresosUSD, 0)
+    const totalIngresosBs = filasBase.reduce((s, r) => s + r.ingresosBs, 0)
+    const totalEgresosUSD = filasBase.reduce((s, r) => s + r.egresosUSD, 0)
+    const totalEgresosBs = filasBase.reduce((s, r) => s + r.egresosBs, 0)
+    const totalComprasUSD = filasBase.reduce((s, r) => s + r.comprasUSD, 0)
+    const totalComprasBs = filasBase.reduce((s, r) => s + r.comprasBs, 0)
+    const totalAlimentoUSD = filasBase.reduce((s, r) => s + r.alimentoUSD, 0)
+    const totalOtrosGastosUSD = filasBase.reduce((s, r) => s + r.otrosGastosUSD, 0)
+    const totalResultadoUSD = totalIngresosUSD - totalEgresosUSD
+    const totalResultadoBs = totalIngresosBs - totalEgresosBs
+
+    const filas = filasBase.map((r, idx, arr) => {
+      const prev = idx > 0 ? arr[idx - 1] : null
+      const pctDelTotalIngresos = totalIngresosUSD > 0 ? (r.ingresosUSD / totalIngresosUSD) * 100 : 0
+      const pctDelTotalEgresos = totalEgresosUSD > 0 ? (r.egresosUSD / totalEgresosUSD) * 100 : 0
+      const varIngresosPct = prev && prev.ingresosUSD > 0 ? ((r.ingresosUSD - prev.ingresosUSD) / prev.ingresosUSD) * 100 : null
+      const varEgresosPct = prev && prev.egresosUSD > 0 ? ((r.egresosUSD - prev.egresosUSD) / prev.egresosUSD) * 100 : null
+      const margenPct = r.ingresosUSD > 0 ? (r.resultadoUSD / r.ingresosUSD) * 100 : null
+      const ratioEgresoIngresoPct = r.ingresosUSD > 0 ? (r.egresosUSD / r.ingresosUSD) * 100 : null
+      return {
+        ...r,
+        pctDelTotalIngresos,
+        pctDelTotalEgresos,
+        varIngresosPct,
+        varEgresosPct,
+        margenPct,
+        ratioEgresoIngresoPct
+      }
+    })
+
+    const maxMontoBar = Math.max(
+      ...filas.map((f) => Math.max(f.ingresosUSD, f.egresosUSD)),
+      1
+    )
+
+    const categoriasIngresos = Object.values(catIngMap)
+      .sort((a, b) => b.USD - a.USD)
+      .map((c) => ({
+        ...c,
+        pct: totalIngresosUSD > 0 ? (c.USD / totalIngresosUSD) * 100 : 0
+      }))
+
+    const categoriasEgresos = Object.values(catEgrMap)
+      .sort((a, b) => b.USD - a.USD)
+      .map((c) => ({
+        ...c,
+        pct: totalEgresosUSD > 0 ? (c.USD / totalEgresosUSD) * 100 : 0
+      }))
+
+    return {
+      filas,
+      totalIngresosUSD,
+      totalIngresosBs,
+      totalEgresosUSD,
+      totalEgresosBs,
+      totalComprasUSD,
+      totalComprasBs,
+      totalAlimentoUSD,
+      totalOtrosGastosUSD,
+      totalResultadoUSD,
+      totalResultadoBs,
+      margenTotalPct: totalIngresosUSD > 0 ? (totalResultadoUSD / totalIngresosUSD) * 100 : 0,
+      ratioTotalPct: totalIngresosUSD > 0 ? (totalEgresosUSD / totalIngresosUSD) * 100 : 0,
+      maxMontoBar,
+      categoriasIngresos,
+      categoriasEgresos
+    }
+  }, [data?.finanzas, data?.movimientos_insumos, mesDesde, mesHasta, lineaFinReporte, loteById])
+
+  /* -------------------------------------------------------------
    * REPORTE RANGO PERSONALIZADO (Desde - Hasta)
    * ----------------------------------------------------------- */
   const prodsRango = useMemo(() => {
@@ -416,6 +593,29 @@ export default function Reportes() {
           d.total > 0 ? `${Math.round((d.aptos / d.total) * 100)}%` : '0%'
         ])
       })
+    } else if (tab === 'ingresos_egresos') {
+      nombreArchivo = `reporte_ingresos_egresos_mensual_${hoyISO()}.csv`
+      filas = [
+        ['Mes', 'Ingresos (USD)', '% Ingresos del Periodo', 'Var % Ingresos vs Mes Ant.', 'Egresos Reales (USD)', '% Egresos del Periodo', 'Var % Egresos vs Mes Ant.', 'Compras Inventario (USD)', 'Resultado Neto (USD)', 'Margen %', 'Egreso/Ingreso %', 'Ingresos (Bs)', 'Egresos (Bs)', 'Resultado (Bs)']
+      ]
+      reporteIngresosEgresosMensual.filas.forEach((r) => {
+        filas.push([
+          r.mes,
+          r.ingresosUSD.toFixed(2),
+          `${r.pctDelTotalIngresos.toFixed(1)}%`,
+          r.varIngresosPct !== null ? `${r.varIngresosPct.toFixed(1)}%` : '-',
+          r.egresosUSD.toFixed(2),
+          `${r.pctDelTotalEgresos.toFixed(1)}%`,
+          r.varEgresosPct !== null ? `${r.varEgresosPct.toFixed(1)}%` : '-',
+          r.comprasUSD.toFixed(2),
+          r.resultadoUSD.toFixed(2),
+          r.margenPct !== null ? `${r.margenPct.toFixed(1)}%` : '-',
+          r.ratioEgresoIngresoPct !== null ? `${r.ratioEgresoIngresoPct.toFixed(1)}%` : '-',
+          r.ingresosBs.toFixed(2),
+          r.egresosBs.toFixed(2),
+          r.resultadoBs.toFixed(2)
+        ])
+      })
     } else if (tab === 'mensual' && verTodosMeses) {
       nombreArchivo = `comparativa_mensual_ponedoras_${hoyISO()}.csv`
       filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', '% Postura Mensual', 'Gastos (USD)', 'Gastos (Bs)', 'Variacion vs Mes Anterior']]
@@ -514,6 +714,12 @@ export default function Reportes() {
           onClick={() => setTab('mensual')}
         >
           <TrendingUp size={18} /> Reporte Mensual Consolidado
+        </button>
+        <button
+          className={`tab-btn ${tab === 'ingresos_egresos' ? 'active' : ''}`}
+          onClick={() => setTab('ingresos_egresos')}
+        >
+          <DollarSign size={16} /> Ingresos y Egresos (%)
         </button>
         <button
           className={`tab-btn ${tab === 'rango' ? 'active' : ''}`}
@@ -1242,6 +1448,306 @@ export default function Reportes() {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== REPORTE MENSUAL DE INGRESOS Y EGRESOS (%) ==================== */}
+      {tab === 'ingresos_egresos' && (
+        <>
+          <div className="card" style={{ marginBottom: '20px', padding: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span className="muted">Línea:</span>
+              <select
+                value={lineaFinReporte}
+                onChange={(e) => setLineaFinReporte(e.target.value)}
+                style={{ width: 'auto', padding: '7px 10px' }}
+              >
+                <option value="todas">Todas las líneas</option>
+                <option value="Engorde">Engorde</option>
+                <option value="Ponedoras">Ponedoras</option>
+                <option value="General">General</option>
+              </select>
+              <span className="muted">Desde mes:</span>
+              <input
+                type="month"
+                value={mesDesde}
+                onChange={(e) => setMesDesde(e.target.value)}
+                style={{ width: 'auto' }}
+              />
+              <span className="muted">Hasta mes:</span>
+              <input
+                type="month"
+                value={mesHasta}
+                onChange={(e) => setMesHasta(e.target.value)}
+                style={{ width: 'auto' }}
+              />
+              {(mesDesde || mesHasta || lineaFinReporte !== 'todas') && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => { setMesDesde(''); setMesHasta(''); setLineaFinReporte('todas') }}
+                >
+                  Limpiar filtros
+                </button>
+              )}
+              <span className="badge badge-gray">
+                {reporteIngresosEgresosMensual.filas.length} {reporteIngresosEgresosMensual.filas.length === 1 ? 'mes' : 'meses'}
+              </span>
+            </div>
+          </div>
+
+          <div className="stat-grid">
+            <StatCard
+              label="Total Ingresos (USD)"
+              value={formatMoneda(reporteIngresosEgresosMensual.totalIngresosUSD, 'USD')}
+              hint={reporteIngresosEgresosMensual.totalIngresosBs > 0 ? formatMoneda(reporteIngresosEgresosMensual.totalIngresosBs, 'Bs') : 'Período seleccionado'}
+              tone="green"
+              icon={TrendingUp}
+            />
+            <StatCard
+              label="Total Egresos Reales (USD)"
+              value={formatMoneda(reporteIngresosEgresosMensual.totalEgresosUSD, 'USD')}
+              hint={`Alimento: ${formatMoneda(reporteIngresosEgresosMensual.totalAlimentoUSD, 'USD')} · Otros: ${formatMoneda(reporteIngresosEgresosMensual.totalOtrosGastosUSD, 'USD')}`}
+              tone="red"
+              icon={DollarSign}
+            />
+            <StatCard
+              label="Resultado Neto y Margen %"
+              value={formatMoneda(reporteIngresosEgresosMensual.totalResultadoUSD, 'USD')}
+              hint={`Margen neto: ${reporteIngresosEgresosMensual.margenTotalPct.toFixed(1)}%${reporteIngresosEgresosMensual.totalResultadoBs !== 0 ? ` · ${formatMoneda(reporteIngresosEgresosMensual.totalResultadoBs, 'Bs')}` : ''}`}
+              tone={reporteIngresosEgresosMensual.totalResultadoUSD >= 0 ? 'blue' : 'red'}
+              icon={BarChart3}
+            />
+            <StatCard
+              label="Relación Egreso / Ingreso"
+              value={`${reporteIngresosEgresosMensual.ratioTotalPct.toFixed(1)}%`}
+              hint={`Compras inv. (no dupl.): ${formatMoneda(reporteIngresosEgresosMensual.totalComprasUSD, 'USD')}`}
+              tone="gold"
+              icon={Layers}
+            />
+          </div>
+
+          {reporteIngresosEgresosMensual.filas.length > 0 && (
+            <div className="card" style={{ marginBottom: '20px', padding: '18px' }}>
+              <h3 style={{ marginBottom: '14px' }}>Comparativa Visual Mensual: Ingresos vs Egresos (USD)</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {reporteIngresosEgresosMensual.filas.map((r) => {
+                  const pctIngBar = (r.ingresosUSD / reporteIngresosEgresosMensual.maxMontoBar) * 100
+                  const pctEgrBar = (r.egresosUSD / reporteIngresosEgresosMensual.maxMontoBar) * 100
+                  return (
+                    <div key={r.mes} style={{ display: 'grid', gridTemplateColumns: '85px 1fr 165px', gap: '12px', alignItems: 'center' }}>
+                      <strong style={{ fontSize: '0.86rem' }}>{r.mes}</strong>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <div style={{ flex: 1, height: '14px', background: 'var(--bg-muted)', borderRadius: '999px', overflow: 'hidden' }}>
+                            <div style={{ width: `${Math.max(pctIngBar, r.ingresosUSD > 0 ? 3 : 0)}%`, height: '100%', background: '#10b981', borderRadius: '999px' }} />
+                          </div>
+                          <span style={{ fontSize: '0.75rem', color: '#047857', minWidth: '85px', textAlign: 'right', fontWeight: 600 }}>
+                            +{formatMoneda(r.ingresosUSD, 'USD')}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <div style={{ flex: 1, height: '14px', background: 'var(--bg-muted)', borderRadius: '999px', overflow: 'hidden' }}>
+                            <div style={{ width: `${Math.max(pctEgrBar, r.egresosUSD > 0 ? 3 : 0)}%`, height: '100%', background: '#ef4444', borderRadius: '999px' }} />
+                          </div>
+                          <span style={{ fontSize: '0.75rem', color: '#dc2626', minWidth: '85px', textAlign: 'right', fontWeight: 600 }}>
+                            -{formatMoneda(r.egresosUSD, 'USD')}
+                          </span>
+                        </div>
+                      </div>
+                      <div style={{ textAlign: 'right', fontSize: '0.8rem' }}>
+                        <div style={{ fontWeight: 700, color: r.resultadoUSD >= 0 ? '#047857' : '#dc2626' }}>
+                          {formatMoneda(r.resultadoUSD, 'USD')}
+                        </div>
+                        <div className="muted" style={{ fontSize: '0.72rem' }}>
+                          {r.margenPct !== null ? `Margen: ${r.margenPct.toFixed(1)}%` : 'Sin ingresos'}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="card" style={{ padding: 0, overflow: 'hidden', marginBottom: '20px' }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+              <h3>Detalle Mensual de Ingresos, Egresos y Porcentajes</h3>
+            </div>
+            <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mes</th>
+                    <th style={{ textAlign: 'right' }}>Ingresos</th>
+                    <th style={{ textAlign: 'right' }}>% Ingresos</th>
+                    <th style={{ textAlign: 'right' }}>Egresos Reales</th>
+                    <th style={{ textAlign: 'right' }}>% Egresos</th>
+                    <th style={{ textAlign: 'right' }}>Compras Inv.</th>
+                    <th style={{ textAlign: 'right' }}>Resultado Neto</th>
+                    <th style={{ textAlign: 'center' }}>Margen / Egr. %</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reporteIngresosEgresosMensual.filas.length === 0 ? (
+                    <tr>
+                      <td colSpan={8}>
+                        <EmptyState>No hay movimientos financieros registrados para los filtros seleccionados.</EmptyState>
+                      </td>
+                    </tr>
+                  ) : (
+                    <>
+                      {reporteIngresosEgresosMensual.filas.map((r) => (
+                        <tr key={r.mes}>
+                          <td><strong>{r.mes}</strong></td>
+                          <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>
+                            {formatMoneda(r.ingresosUSD, 'USD')}
+                            {r.ingresosBs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(r.ingresosBs, 'Bs')}</div>}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <strong>{r.pctDelTotalIngresos.toFixed(1)}%</strong>
+                            {r.varIngresosPct !== null && (
+                              <div style={{ fontSize: '0.72rem', color: r.varIngresosPct >= 0 ? '#047857' : '#dc2626' }}>
+                                {r.varIngresosPct >= 0 ? '+' : ''}{r.varIngresosPct.toFixed(1)}% vs ant.
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>
+                            {formatMoneda(r.egresosUSD, 'USD')}
+                            {r.egresosBs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(r.egresosBs, 'Bs')}</div>}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <strong>{r.pctDelTotalEgresos.toFixed(1)}%</strong>
+                            {r.varEgresosPct !== null && (
+                              <div style={{ fontSize: '0.72rem', color: r.varEgresosPct <= 0 ? '#047857' : '#dc2626' }}>
+                                {r.varEgresosPct >= 0 ? '+' : ''}{r.varEgresosPct.toFixed(1)}% vs ant.
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            {formatMoneda(r.comprasUSD, 'USD')}
+                            {r.comprasBs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(r.comprasBs, 'Bs')}</div>}
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 700, color: r.resultadoUSD >= 0 ? '#047857' : '#dc2626' }}>
+                            {formatMoneda(r.resultadoUSD, 'USD')}
+                            {r.resultadoBs !== 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(r.resultadoBs, 'Bs')}</div>}
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            {r.margenPct !== null ? (
+                              <Badge tone={r.margenPct >= 0 ? 'green' : 'red'}>
+                                Margen {r.margenPct.toFixed(1)}%
+                              </Badge>
+                            ) : (
+                              <Badge tone="gray">Sin ing.</Badge>
+                            )}
+                            {r.ratioEgresoIngresoPct !== null && (
+                              <div className="muted" style={{ fontSize: '0.7rem', marginTop: '2px' }}>
+                                Egr/Ing: {r.ratioEgresoIngresoPct.toFixed(1)}%
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      <tr style={{ background: 'var(--bg-muted)', fontWeight: 700 }}>
+                        <td>TOTAL</td>
+                        <td style={{ textAlign: 'right', color: '#047857' }}>
+                          {formatMoneda(reporteIngresosEgresosMensual.totalIngresosUSD, 'USD')}
+                          {reporteIngresosEgresosMensual.totalIngresosBs > 0 && (
+                            <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(reporteIngresosEgresosMensual.totalIngresosBs, 'Bs')}</div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>100.0%</td>
+                        <td style={{ textAlign: 'right', color: '#dc2626' }}>
+                          {formatMoneda(reporteIngresosEgresosMensual.totalEgresosUSD, 'USD')}
+                          {reporteIngresosEgresosMensual.totalEgresosBs > 0 && (
+                            <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(reporteIngresosEgresosMensual.totalEgresosBs, 'Bs')}</div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>100.0%</td>
+                        <td style={{ textAlign: 'right' }}>{formatMoneda(reporteIngresosEgresosMensual.totalComprasUSD, 'USD')}</td>
+                        <td style={{ textAlign: 'right', color: reporteIngresosEgresosMensual.totalResultadoUSD >= 0 ? '#047857' : '#dc2626' }}>
+                          {formatMoneda(reporteIngresosEgresosMensual.totalResultadoUSD, 'USD')}
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <Badge tone={reporteIngresosEgresosMensual.margenTotalPct >= 0 ? 'green' : 'red'}>
+                            {reporteIngresosEgresosMensual.margenTotalPct.toFixed(1)}%
+                          </Badge>
+                        </td>
+                      </tr>
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="grid-2">
+            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+              <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)' }}>
+                <h3>Distribución de Ingresos por Categoría (%)</h3>
+              </div>
+              <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Categoría</th>
+                      <th style={{ textAlign: 'right' }}>Monto</th>
+                      <th style={{ textAlign: 'right' }}>% Ingresos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reporteIngresosEgresosMensual.categoriasIngresos.length === 0 ? (
+                      <tr><td colSpan={3}><EmptyState>Sin ingresos registrados.</EmptyState></td></tr>
+                    ) : (
+                      reporteIngresosEgresosMensual.categoriasIngresos.map((c) => (
+                        <tr key={c.categoria}>
+                          <td><strong>{c.categoria}</strong></td>
+                          <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>
+                            {formatMoneda(c.USD, 'USD')}
+                            {c.Bs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(c.Bs, 'Bs')}</div>}
+                          </td>
+                          <td style={{ textAlign: 'right' }}><Badge tone="green">{c.pct.toFixed(1)}%</Badge></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+              <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border)' }}>
+                <h3>Distribución de Egresos por Categoría (%)</h3>
+              </div>
+              <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Categoría</th>
+                      <th style={{ textAlign: 'right' }}>Monto</th>
+                      <th style={{ textAlign: 'right' }}>% Egresos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reporteIngresosEgresosMensual.categoriasEgresos.length === 0 ? (
+                      <tr><td colSpan={3}><EmptyState>Sin egresos registrados.</EmptyState></td></tr>
+                    ) : (
+                      reporteIngresosEgresosMensual.categoriasEgresos.map((c) => (
+                        <tr key={c.categoria}>
+                          <td><strong>{c.categoria}</strong></td>
+                          <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>
+                            {formatMoneda(c.USD, 'USD')}
+                            {c.Bs > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(c.Bs, 'Bs')}</div>}
+                          </td>
+                          <td style={{ textAlign: 'right' }}><Badge tone="red">{c.pct.toFixed(1)}%</Badge></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </>
