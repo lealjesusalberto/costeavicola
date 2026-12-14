@@ -922,92 +922,92 @@ export default function Reportes() {
           ) : (
             <>
 
-          <div className="stat-grid">
-            <StatCard
-              label="Producción Total del Mes"
-              value={`${totalMes.toLocaleString('es-CO')} u.`}
-              hint={`Panales totales: ${cubetasMes} cubetas`}
-              tone="green"
-              icon={Egg}
-            />
-            <StatCard
-              label="Promedio Diario del Mes"
-              value={`${promedioDiarioMes.toLocaleString('es-CO')} u./día (${gallinasPonedorasActivas > 0 ? ((promedioDiarioMes / gallinasPonedorasActivas) * 100).toFixed(1) : '0.0'}%)`}
-              hint={`Calculado sobre ${diasUnicosMes} días · ${gallinasPonedorasActivas.toLocaleString('es-CO')} ponedoras`}
-              tone="gold"
-              icon={BarChart3}
-            />
-            <StatCard
-              label="Huevos Comerciales Aptos"
-              value={`${aptosMes.toLocaleString('es-CO')} u.`}
-              hint={totalMes > 0 ? `${((aptosMes / totalMes) * 100).toFixed(1)}% de rendimiento útil` : '-'}
-              tone="blue"
-              icon={CheckCircle}
-            />
-            <StatCard
-              label="% Merma Acumulada del Mes"
-              value={`${pctMermaMes}%`}
-              hint={`Rotos: ${rotosMes} · Sucios: ${suciosMes}`}
-              tone="red"
-              icon={AlertCircle}
-            />
-          </div>
+              <div className="stat-grid">
+                <StatCard
+                  label="Producción Total del Mes"
+                  value={`${totalMes.toLocaleString('es-CO')} u.`}
+                  hint={`Panales totales: ${cubetasMes} cubetas`}
+                  tone="green"
+                  icon={Egg}
+                />
+                <StatCard
+                  label="Promedio Diario del Mes"
+                  value={`${promedioDiarioMes.toLocaleString('es-CO')} u./día (${gallinasPonedorasActivas > 0 ? ((promedioDiarioMes / gallinasPonedorasActivas) * 100).toFixed(1) : '0.0'}%)`}
+                  hint={`Calculado sobre ${diasUnicosMes} días · ${gallinasPonedorasActivas.toLocaleString('es-CO')} ponedoras`}
+                  tone="gold"
+                  icon={BarChart3}
+                />
+                <StatCard
+                  label="Huevos Comerciales Aptos"
+                  value={`${aptosMes.toLocaleString('es-CO')} u.`}
+                  hint={totalMes > 0 ? `${((aptosMes / totalMes) * 100).toFixed(1)}% de rendimiento útil` : '-'}
+                  tone="blue"
+                  icon={CheckCircle}
+                />
+                <StatCard
+                  label="% Merma Acumulada del Mes"
+                  value={`${pctMermaMes}%`}
+                  hint={`Rotos: ${rotosMes} · Sucios: ${suciosMes}`}
+                  tone="red"
+                  icon={AlertCircle}
+                />
+              </div>
 
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
-              <h3>Aporte y Rendimiento Acumulado por Lote en el Mes</h3>
-            </div>
-            <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Lote</th>
-                    <th>Galpón</th>
-                    <th>Raza</th>
-                    <th style={{ textAlign: 'right' }}>Total Huevos</th>
-                    <th style={{ textAlign: 'right' }}>Cubetas (30u)</th>
-                    <th style={{ textAlign: 'right' }}>Aptos</th>
-                    <th style={{ textAlign: 'right' }}>Mermas</th>
-                    <th style={{ textAlign: 'right' }}>% Aporte Granja</th>
-                    <th style={{ textAlign: 'center' }}>% Postura Media</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rendimientoLotesMes.length === 0 ? (
-                    <tr>
-                      <td colSpan={9}>
-                        <EmptyState>No se registraron recolecciones en el mes seleccionado.</EmptyState>
-                      </td>
-                    </tr>
-                  ) : (
-                    rendimientoLotesMes.map((r) => (
-                      <tr key={r.id}>
-                        <td><strong>{r.lote?.codigo || r.id}</strong></td>
-                        <td>{r.galpon?.nombre || '-'}</td>
-                        <td>{r.lote?.raza || '-'}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{(r.total || 0).toLocaleString('es-CO')}</td>
-                        <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>
-                          <strong>{Math.floor((r.total || 0) / 30)}</strong>
-                        </td>
-                        <td style={{ textAlign: 'right', color: '#047857' }}>{(r.aptos || 0).toLocaleString('es-CO')}</td>
-                        <td style={{ textAlign: 'right', color: ((r.rotos || 0) + (r.sucios || 0)) > 0 ? 'var(--accent-red)' : 'inherit' }}>
-                          {(r.rotos || 0) + (r.sucios || 0)}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <span style={{ fontWeight: 600 }}>{r.pctDelTotal || '0'}%</span>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <Badge tone={Number(r.posturaMedia) >= 80 ? 'green' : 'gold'}>
-                            {r.posturaMedia}%
-                          </Badge>
-                        </td>
+              <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+                <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+                  <h3>Aporte y Rendimiento Acumulado por Lote en el Mes</h3>
+                </div>
+                <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Lote</th>
+                        <th>Galpón</th>
+                        <th>Raza</th>
+                        <th style={{ textAlign: 'right' }}>Total Huevos</th>
+                        <th style={{ textAlign: 'right' }}>Cubetas (30u)</th>
+                        <th style={{ textAlign: 'right' }}>Aptos</th>
+                        <th style={{ textAlign: 'right' }}>Mermas</th>
+                        <th style={{ textAlign: 'right' }}>% Aporte Granja</th>
+                        <th style={{ textAlign: 'center' }}>% Postura Media</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                    </thead>
+                    <tbody>
+                      {rendimientoLotesMes.length === 0 ? (
+                        <tr>
+                          <td colSpan={9}>
+                            <EmptyState>No se registraron recolecciones en el mes seleccionado.</EmptyState>
+                          </td>
+                        </tr>
+                      ) : (
+                        rendimientoLotesMes.map((r) => (
+                          <tr key={r.id}>
+                            <td><strong>{r.lote?.codigo || r.id}</strong></td>
+                            <td>{r.galpon?.nombre || '-'}</td>
+                            <td>{r.lote?.raza || '-'}</td>
+                            <td style={{ textAlign: 'right', fontWeight: 700 }}>{(r.total || 0).toLocaleString('es-CO')}</td>
+                            <td style={{ textAlign: 'right', color: 'var(--accent-gold)' }}>
+                              <strong>{Math.floor((r.total || 0) / 30)}</strong>
+                            </td>
+                            <td style={{ textAlign: 'right', color: '#047857' }}>{(r.aptos || 0).toLocaleString('es-CO')}</td>
+                            <td style={{ textAlign: 'right', color: ((r.rotos || 0) + (r.sucios || 0)) > 0 ? 'var(--accent-red)' : 'inherit' }}>
+                              {(r.rotos || 0) + (r.sucios || 0)}
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <span style={{ fontWeight: 600 }}>{r.pctDelTotal || '0'}%</span>
+                            </td>
+                            <td style={{ textAlign: 'center' }}>
+                              <Badge tone={Number(r.posturaMedia) >= 80 ? 'green' : 'gold'}>
+                                {r.posturaMedia}%
+                              </Badge>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </>
           )}
         </>
