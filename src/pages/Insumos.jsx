@@ -49,7 +49,16 @@ export default function Insumos() {
   const [modalMov, setModalMov] = useState(null) // { tipo, insumo_id? }
   const [movPreview, setMovPreview] = useState({ insumo_id: '', cantidad: '', usar_sacos: false, costo_unitario: '', precio_es: 'presentacion', moneda: 'USD' })
   const [modalVentaPollo, setModalVentaPollo] = useState(null)
-  const [ventaForm, setVentaForm] = useState({ fecha: hoyISO(), kg: '', precio_kg: '', moneda: 'USD', monto_total: '', observaciones: '' })
+  const [ventaForm, setVentaForm] = useState({
+    fecha: hoyISO(),
+    kg: '',
+    precio_kg: '',
+    moneda: 'USD',
+    fuenteTasa: 'bcv',
+    monto_usd: '',
+    monto_bs: '',
+    observaciones: ''
+  })
   const [errorForm, setErrorForm] = useState('')
   const config = getConfig()
   const tasaActiva = getTasaActiva(config)
@@ -77,14 +86,19 @@ export default function Insumos() {
     setModalMov(init)
   }
 
+  function obtenerTasaVenta(fuente) {
+    if (fuente === 'usdt') return Number(config.tasa_usdt_binance || config.tasa_paralelo) || 0
+    return Number(config.tasa_bcv) || tasaActiva.valor || 0
+  }
+
   function abrirVentaPollo(item) {
     const kgInit = Number(item.existencia_actual) || 0
     const precioInit = Number(item.precio_venta_kg || item.costo_compra) || 0
     const monInit = item.moneda || 'USD'
-    const totalInit =
-      monInit === 'Bs' && tasaActiva.valor > 0
-        ? (kgInit * precioInit * tasaActiva.valor).toFixed(2)
-        : (kgInit * precioInit).toFixed(2)
+    const fuenteInit = config.tasa_fuente_activa === 'usdt' ? 'usdt' : 'bcv'
+    const tasa = obtenerTasaVenta(fuenteInit)
+    const totalUSD = kgInit * precioInit
+    const totalBs = tasa > 0 ? totalUSD * tasa : 0
     setErrorForm('')
     setConfirmarNegativo(false)
     setVentaForm({
@@ -92,7 +106,9 @@ export default function Insumos() {
       kg: String(kgInit),
       precio_kg: String(precioInit),
       moneda: monInit,
-      monto_total: totalInit,
+      fuenteTasa: fuenteInit,
+      monto_usd: totalUSD.toFixed(2),
+      monto_bs: tasa > 0 ? totalBs.toFixed(2) : '',
       observaciones: ''
     })
     setModalVentaPollo(item)
@@ -103,18 +119,21 @@ export default function Insumos() {
       const next = { ...prev, [campo]: valor }
       const kgNum = Number(next.kg) || 0
       const precioNum = Number(next.precio_kg) || 0
-      const tasa = tasaActiva.valor > 0 ? tasaActiva.valor : 1
+      const tasa = obtenerTasaVenta(next.fuenteTasa)
 
-      if (campo === 'kg' || campo === 'precio_kg' || campo === 'moneda') {
+      if (campo === 'kg' || campo === 'precio_kg' || campo === 'fuenteTasa') {
         const baseUSD = kgNum * precioNum
-        next.monto_total = next.moneda === 'Bs' && tasaActiva.valor > 0
-          ? (baseUSD * tasa).toFixed(2)
-          : baseUSD.toFixed(2)
-      } else if (campo === 'monto_total' && kgNum > 0) {
-        const montoNum = Number(valor) || 0
-        next.precio_kg = next.moneda === 'Bs' && tasaActiva.valor > 0
-          ? (montoNum / tasa / kgNum).toFixed(2)
-          : (montoNum / kgNum).toFixed(2)
+        next.monto_usd = baseUSD.toFixed(2)
+        next.monto_bs = tasa > 0 ? (baseUSD * tasa).toFixed(2) : ''
+      } else if (campo === 'monto_usd') {
+        const usd = Number(valor) || 0
+        next.monto_bs = tasa > 0 && valor !== '' ? (usd * tasa).toFixed(2) : ''
+        if (kgNum > 0) next.precio_kg = (usd / kgNum).toFixed(2)
+      } else if (campo === 'monto_bs') {
+        const bs = Number(valor) || 0
+        const usd = tasa > 0 ? bs / tasa : 0
+        next.monto_usd = tasa > 0 && valor !== '' ? usd.toFixed(2) : ''
+        if (kgNum > 0 && tasa > 0) next.precio_kg = (usd / kgNum).toFixed(2)
       }
       return next
     })
@@ -374,7 +393,7 @@ export default function Insumos() {
     const kgVender = Number(ventaForm.kg) || 0
     const precioKg = Number(ventaForm.precio_kg) || 0
     const moneda = ventaForm.moneda || 'USD'
-    const montoTotal = Number(ventaForm.monto_total) || 0
+    const montoTotal = moneda === 'Bs' ? (Number(ventaForm.monto_bs) || 0) : (Number(ventaForm.monto_usd) || 0)
     if (kgVender <= 0) return setErrorForm('Ingresa los kg a vender.')
     if (ventaForm.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
 
@@ -436,7 +455,7 @@ export default function Insumos() {
       const revertido = (Number(prod.existencia_actual) || 0) - (Number(m.cantidad) || 0) * deltaSigno(m.tipo, m.direccion_ajuste)
       update('insumos', prod.id, { existencia_actual: Number(revertido.toFixed(3)) })
     }
-    ;(data.finanzas || [])
+    ; (data.finanzas || [])
       .filter((fin) => fin.movimiento_insumo_id === m.id)
       .forEach((fin) => remove('finanzas', fin.id))
     registrarAuditoria({
@@ -678,90 +697,90 @@ export default function Insumos() {
                               <Trash2 size={13} />
                             </button>
                             {modalVentaPollo && (
-        <Modal title={`Vender ${modalVentaPollo.nombre}`} onClose={() => setModalVentaPollo(null)}>
-          <form onSubmit={guardarVentaPollo}>
-            <div className="form-row">
-              <Field label="Fecha">
-                <input
-                  type="date"
-                  value={ventaForm.fecha}
-                  max={hoyISO()}
-                  onChange={(e) => actualizarVentaCampo('fecha', e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="Kg vendidos" hint={`Disponible: ${modalVentaPollo.existencia_actual} kg`}>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={ventaForm.kg}
-                  onChange={(e) => actualizarVentaCampo('kg', e.target.value)}
-                  required
-                />
-              </Field>
-            </div>
-            <div className="form-row">
-              <Field label="Precio por kg (USD)" hint="Ej.: 4.50 o 5.50">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={ventaForm.precio_kg}
-                  onChange={(e) => actualizarVentaCampo('precio_kg', e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="Moneda de cobro">
-                <select value={ventaForm.moneda} onChange={(e) => actualizarVentaCampo('moneda', e.target.value)}>
-                  <option value="USD">USD ($)</option>
-                  <option value="Bs">Bolívares (Bs)</option>
-                </select>
-              </Field>
-              <Field label={`Precio total (${ventaForm.moneda})`} hint="Calculado automático (editable)">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={ventaForm.monto_total}
-                  onChange={(e) => actualizarVentaCampo('monto_total', e.target.value)}
-                  required
-                />
-              </Field>
-            </div>
+                              <Modal title={`Vender ${modalVentaPollo.nombre}`} onClose={() => setModalVentaPollo(null)}>
+                                <form onSubmit={guardarVentaPollo}>
+                                  <div className="form-row">
+                                    <Field label="Fecha">
+                                      <input
+                                        type="date"
+                                        value={ventaForm.fecha}
+                                        max={hoyISO()}
+                                        onChange={(e) => actualizarVentaCampo('fecha', e.target.value)}
+                                        required
+                                      />
+                                    </Field>
+                                    <Field label="Kg vendidos" hint={`Disponible: ${modalVentaPollo.existencia_actual} kg`}>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0.01"
+                                        value={ventaForm.kg}
+                                        onChange={(e) => actualizarVentaCampo('kg', e.target.value)}
+                                        required
+                                      />
+                                    </Field>
+                                  </div>
+                                  <div className="form-row">
+                                    <Field label="Precio por kg (USD)" hint="Ej.: 4.50 o 5.50">
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={ventaForm.precio_kg}
+                                        onChange={(e) => actualizarVentaCampo('precio_kg', e.target.value)}
+                                        required
+                                      />
+                                    </Field>
+                                    <Field label="Moneda de cobro">
+                                      <select value={ventaForm.moneda} onChange={(e) => actualizarVentaCampo('moneda', e.target.value)}>
+                                        <option value="USD">USD ($)</option>
+                                        <option value="Bs">Bolívares (Bs)</option>
+                                      </select>
+                                    </Field>
+                                    <Field label={`Precio total (${ventaForm.moneda})`} hint="Calculado automático (editable)">
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={ventaForm.monto_total}
+                                        onChange={(e) => actualizarVentaCampo('monto_total', e.target.value)}
+                                        required
+                                      />
+                                    </Field>
+                                  </div>
 
-            <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)', fontSize: '0.82rem' }}>
-              <div>
-                <strong>Total calculado:</strong> {formatMoneda(ventaForm.monto_total, ventaForm.moneda)}
-                {tasaActiva.valor > 0 && ventaForm.moneda === 'USD' && (
-                  <span className="muted" style={{ marginLeft: '8px' }}>
-                    (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) * tasaActiva.valor, 'Bs')} a tasa {tasaActiva.fuente})
-                  </span>
-                )}
-                {tasaActiva.valor > 0 && ventaForm.moneda === 'Bs' && (
-                  <span className="muted" style={{ marginLeft: '8px' }}>
-                    (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) / tasaActiva.valor, 'USD')} a tasa {tasaActiva.fuente})
-                  </span>
-                )}
-              </div>
-            </div>
+                                  <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)', fontSize: '0.82rem' }}>
+                                    <div>
+                                      <strong>Total calculado:</strong> {formatMoneda(ventaForm.monto_total, ventaForm.moneda)}
+                                      {tasaActiva.valor > 0 && ventaForm.moneda === 'USD' && (
+                                        <span className="muted" style={{ marginLeft: '8px' }}>
+                                          (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) * tasaActiva.valor, 'Bs')} a tasa {tasaActiva.fuente})
+                                        </span>
+                                      )}
+                                      {tasaActiva.valor > 0 && ventaForm.moneda === 'Bs' && (
+                                        <span className="muted" style={{ marginLeft: '8px' }}>
+                                          (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) / tasaActiva.valor, 'USD')} a tasa {tasaActiva.fuente})
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
 
-            <Field label="Cliente / Observaciones">
-              <input
-                value={ventaForm.observaciones}
-                onChange={(e) => actualizarVentaCampo('observaciones', e.target.value)}
-                placeholder="Opcional"
-              />
-            </Field>
-            {errorForm && <div className="alert alert-error">{errorForm}</div>}
-            <div className="modal-foot">
-              <button type="button" className="btn btn-outline" onClick={() => setModalVentaPollo(null)}>Cancelar</button>
-              <button type="submit" className="btn btn-primary">Confirmar Venta</button>
-            </div>
-          </form>
-        </Modal>
-      )}
-    </>
+                                  <Field label="Cliente / Observaciones">
+                                    <input
+                                      value={ventaForm.observaciones}
+                                      onChange={(e) => actualizarVentaCampo('observaciones', e.target.value)}
+                                      placeholder="Opcional"
+                                    />
+                                  </Field>
+                                  {errorForm && <div className="alert alert-error">{errorForm}</div>}
+                                  <div className="modal-foot">
+                                    <button type="button" className="btn btn-outline" onClick={() => setModalVentaPollo(null)}>Cancelar</button>
+                                    <button type="submit" className="btn btn-primary">Confirmar Venta</button>
+                                  </div>
+                                </form>
+                              </Modal>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -771,90 +790,90 @@ export default function Insumos() {
             </div>
           )}
           {modalVentaPollo && (
-        <Modal title={`Vender ${modalVentaPollo.nombre}`} onClose={() => setModalVentaPollo(null)}>
-          <form onSubmit={guardarVentaPollo}>
-            <div className="form-row">
-              <Field label="Fecha">
-                <input
-                  type="date"
-                  value={ventaForm.fecha}
-                  max={hoyISO()}
-                  onChange={(e) => actualizarVentaCampo('fecha', e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="Kg vendidos" hint={`Disponible: ${modalVentaPollo.existencia_actual} kg`}>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  value={ventaForm.kg}
-                  onChange={(e) => actualizarVentaCampo('kg', e.target.value)}
-                  required
-                />
-              </Field>
-            </div>
-            <div className="form-row">
-              <Field label="Precio por kg (USD)" hint="Ej.: 4.50 o 5.50">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={ventaForm.precio_kg}
-                  onChange={(e) => actualizarVentaCampo('precio_kg', e.target.value)}
-                  required
-                />
-              </Field>
-              <Field label="Moneda de cobro">
-                <select value={ventaForm.moneda} onChange={(e) => actualizarVentaCampo('moneda', e.target.value)}>
-                  <option value="USD">USD ($)</option>
-                  <option value="Bs">Bolívares (Bs)</option>
-                </select>
-              </Field>
-              <Field label={`Precio total (${ventaForm.moneda})`} hint="Calculado automático (editable)">
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={ventaForm.monto_total}
-                  onChange={(e) => actualizarVentaCampo('monto_total', e.target.value)}
-                  required
-                />
-              </Field>
-            </div>
+            <Modal title={`Vender ${modalVentaPollo.nombre}`} onClose={() => setModalVentaPollo(null)}>
+              <form onSubmit={guardarVentaPollo}>
+                <div className="form-row">
+                  <Field label="Fecha">
+                    <input
+                      type="date"
+                      value={ventaForm.fecha}
+                      max={hoyISO()}
+                      onChange={(e) => actualizarVentaCampo('fecha', e.target.value)}
+                      required
+                    />
+                  </Field>
+                  <Field label="Kg vendidos" hint={`Disponible: ${modalVentaPollo.existencia_actual} kg`}>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      value={ventaForm.kg}
+                      onChange={(e) => actualizarVentaCampo('kg', e.target.value)}
+                      required
+                    />
+                  </Field>
+                </div>
+                <div className="form-row">
+                  <Field label="Precio por kg (USD)" hint="Ej.: 4.50 o 5.50">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={ventaForm.precio_kg}
+                      onChange={(e) => actualizarVentaCampo('precio_kg', e.target.value)}
+                      required
+                    />
+                  </Field>
+                  <Field label="Moneda de cobro">
+                    <select value={ventaForm.moneda} onChange={(e) => actualizarVentaCampo('moneda', e.target.value)}>
+                      <option value="USD">USD ($)</option>
+                      <option value="Bs">Bolívares (Bs)</option>
+                    </select>
+                  </Field>
+                  <Field label={`Precio total (${ventaForm.moneda})`} hint="Calculado automático (editable)">
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={ventaForm.monto_total}
+                      onChange={(e) => actualizarVentaCampo('monto_total', e.target.value)}
+                      required
+                    />
+                  </Field>
+                </div>
 
-            <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)', fontSize: '0.82rem' }}>
-              <div>
-                <strong>Total calculado:</strong> {formatMoneda(ventaForm.monto_total, ventaForm.moneda)}
-                {tasaActiva.valor > 0 && ventaForm.moneda === 'USD' && (
-                  <span className="muted" style={{ marginLeft: '8px' }}>
-                    (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) * tasaActiva.valor, 'Bs')} a tasa {tasaActiva.fuente})
-                  </span>
-                )}
-                {tasaActiva.valor > 0 && ventaForm.moneda === 'Bs' && (
-                  <span className="muted" style={{ marginLeft: '8px' }}>
-                    (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) / tasaActiva.valor, 'USD')} a tasa {tasaActiva.fuente})
-                  </span>
-                )}
-              </div>
-            </div>
+                <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)', fontSize: '0.82rem' }}>
+                  <div>
+                    <strong>Total calculado:</strong> {formatMoneda(ventaForm.monto_total, ventaForm.moneda)}
+                    {tasaActiva.valor > 0 && ventaForm.moneda === 'USD' && (
+                      <span className="muted" style={{ marginLeft: '8px' }}>
+                        (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) * tasaActiva.valor, 'Bs')} a tasa {tasaActiva.fuente})
+                      </span>
+                    )}
+                    {tasaActiva.valor > 0 && ventaForm.moneda === 'Bs' && (
+                      <span className="muted" style={{ marginLeft: '8px' }}>
+                        (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) / tasaActiva.valor, 'USD')} a tasa {tasaActiva.fuente})
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-            <Field label="Cliente / Observaciones">
-              <input
-                value={ventaForm.observaciones}
-                onChange={(e) => actualizarVentaCampo('observaciones', e.target.value)}
-                placeholder="Opcional"
-              />
-            </Field>
-            {errorForm && <div className="alert alert-error">{errorForm}</div>}
-            <div className="modal-foot">
-              <button type="button" className="btn btn-outline" onClick={() => setModalVentaPollo(null)}>Cancelar</button>
-              <button type="submit" className="btn btn-primary">Confirmar Venta</button>
-            </div>
-          </form>
-        </Modal>
-      )}
-    </>
+                <Field label="Cliente / Observaciones">
+                  <input
+                    value={ventaForm.observaciones}
+                    onChange={(e) => actualizarVentaCampo('observaciones', e.target.value)}
+                    placeholder="Opcional"
+                  />
+                </Field>
+                {errorForm && <div className="alert alert-error">{errorForm}</div>}
+                <div className="modal-foot">
+                  <button type="button" className="btn btn-outline" onClick={() => setModalVentaPollo(null)}>Cancelar</button>
+                  <button type="submit" className="btn btn-primary">Confirmar Venta</button>
+                </div>
+              </form>
+            </Modal>
+          )}
+        </>
       )}
 
       {tab === 'movimientos' && (
@@ -1214,12 +1233,18 @@ export default function Insumos() {
               <Field label="Precio por kg (USD)" hint="Ej.: 4.50 o 5.50">
                 <input
                   type="number"
-                  step="0.01"
+                  step="any"
                   min="0"
                   value={ventaForm.precio_kg}
                   onChange={(e) => actualizarVentaCampo('precio_kg', e.target.value)}
                   required
                 />
+              </Field>
+              <Field label="Tasa de referencia (API)">
+                <select value={ventaForm.fuenteTasa} onChange={(e) => actualizarVentaCampo('fuenteTasa', e.target.value)}>
+                  <option value="bcv">BCV Oficial ({config.tasa_bcv ? `Bs ${Number(config.tasa_bcv).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Sin tasa'})</option>
+                  <option value="usdt">USDT Binance ({(config.tasa_usdt_binance || config.tasa_paralelo) ? `Bs ${Number(config.tasa_usdt_binance || config.tasa_paralelo).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'Sin tasa'})</option>
+                </select>
               </Field>
               <Field label="Moneda de cobro">
                 <select value={ventaForm.moneda} onChange={(e) => actualizarVentaCampo('moneda', e.target.value)}>
@@ -1227,32 +1252,37 @@ export default function Insumos() {
                   <option value="Bs">Bolívares (Bs)</option>
                 </select>
               </Field>
-              <Field label={`Precio total (${ventaForm.moneda})`} hint="Calculado automático (editable)">
+            </div>
+
+            <div className="form-row">
+              <Field label="Precio total (USD)" hint={ventaForm.moneda === 'USD' ? 'Se registrará en USD' : 'Equivalente en USD'}>
                 <input
                   type="number"
-                  step="0.01"
+                  step="any"
                   min="0"
-                  value={ventaForm.monto_total}
-                  onChange={(e) => actualizarVentaCampo('monto_total', e.target.value)}
-                  required
+                  value={ventaForm.monto_usd}
+                  onChange={(e) => actualizarVentaCampo('monto_usd', e.target.value)}
+                  required={ventaForm.moneda === 'USD'}
+                />
+              </Field>
+              <Field label="Precio total (Bs)" hint={ventaForm.moneda === 'Bs' ? 'Se registrará en Bs' : 'Equivalente en Bs'}>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={ventaForm.monto_bs}
+                  onChange={(e) => actualizarVentaCampo('monto_bs', e.target.value)}
+                  required={ventaForm.moneda === 'Bs'}
                 />
               </Field>
             </div>
 
             <div className="card" style={{ padding: '10px 12px', marginBottom: '10px', background: 'var(--surface-secondary)', fontSize: '0.82rem' }}>
-              <div>
-                <strong>Total calculado:</strong> {formatMoneda(ventaForm.monto_total, ventaForm.moneda)}
-                {tasaActiva.valor > 0 && ventaForm.moneda === 'USD' && (
-                  <span className="muted" style={{ marginLeft: '8px' }}>
-                    (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) * tasaActiva.valor, 'Bs')} a tasa {tasaActiva.fuente})
-                  </span>
-                )}
-                {tasaActiva.valor > 0 && ventaForm.moneda === 'Bs' && (
-                  <span className="muted" style={{ marginLeft: '8px' }}>
-                    (≈ {formatMoneda((Number(ventaForm.monto_total) || 0) / tasaActiva.valor, 'USD')} a tasa {tasaActiva.fuente})
-                  </span>
-                )}
-              </div>
+              <strong>Cobro a registrar ({ventaForm.moneda}):</strong>{' '}
+              {ventaForm.moneda === 'Bs' ? formatMoneda(ventaForm.monto_bs, 'Bs') : formatMoneda(ventaForm.monto_usd, 'USD')}
+              <span className="muted" style={{ marginLeft: '8px' }}>
+                ({ventaForm.moneda === 'Bs' ? `≈ ${formatMoneda(ventaForm.monto_usd, 'USD')}` : `≈ ${formatMoneda(ventaForm.monto_bs, 'Bs')}`})
+              </span>
             </div>
 
             <Field label="Cliente / Observaciones">
