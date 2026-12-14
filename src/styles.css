@@ -1224,6 +1224,7 @@ textarea::placeholder {
 /* ---------- Tablas y Tarjetas Responsivas ---------- */
 .table-wrap {
   overflow-x: auto;
+  max-width: 100%;
   border-radius: var(--radius-md);
   border: 1px solid rgba(167, 243, 208, 0.7);
   background: #ffffff;
@@ -1234,7 +1235,7 @@ table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 0.88rem;
+  font-size: 0.84rem;
 }
 
 thead {
@@ -1243,19 +1244,34 @@ thead {
 }
 
 th {
-  padding: 12px 14px;
+  padding: 10px 8px;
   font-weight: 750;
-  font-size: 0.74rem;
+  font-size: 0.71rem;
+  line-height: 1.25;
   color: #065f46;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
+  letter-spacing: 0.02em;
+  white-space: normal;
 }
 
 td {
-  padding: 12px 14px;
+  padding: 10px 8px;
   border-bottom: 1px solid #f1f5f9;
   vertical-align: middle;
+  word-break: break-word;
+}
+
+@media (max-width: 767px) {
+  table {
+    font-size: 0.76rem;
+  }
+  th {
+    padding: 7px 5px;
+    font-size: 0.65rem;
+  }
+  td {
+    padding: 7px 5px;
+  }
 }
 
 tbody tr:last-child td {

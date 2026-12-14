@@ -1023,72 +1023,6 @@ export default function Reportes() {
               </table>
             </div>
           </div>
-
-          <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: '20px' }}>
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
-              <h3>Lotes de Engorde en la Semana ({formatFecha(diasSemana[0]?.fecha)} — {formatFecha(diasSemana[6]?.fecha)})</h3>
-            </div>
-            <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Lote</th>
-                    <th>Galpón / Estado</th>
-                    <th style={{ textAlign: 'right' }}>Inicial / Vivas</th>
-                    <th style={{ textAlign: 'right' }}>Bajas (Sem. / Acum.)</th>
-                    <th style={{ textAlign: 'right' }}>Benef. / Vend. (Sem.)</th>
-                    <th style={{ textAlign: 'right' }}>Últ. Peso Prom.</th>
-                    <th style={{ textAlign: 'right' }}>Alimento (Sem.)</th>
-                    <th style={{ textAlign: 'right' }}>Otros Gastos</th>
-                    <th style={{ textAlign: 'right' }}>Ingresos</th>
-                    <th style={{ textAlign: 'right' }}>Resultado Sem.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {engordeLotesSemana.length === 0 ? (
-                    <tr>
-                      <td colSpan={10}>
-                        <EmptyState>No hubo lotes de engorde activos ni movimientos en esta semana.</EmptyState>
-                      </td>
-                    </tr>
-                  ) : (
-                    engordeLotesSemana.map((item) => (
-                      <tr key={item.lote.id}>
-                        <td>
-                          <strong>{item.lote.codigo}</strong>
-                          <div className="muted" style={{ fontSize: '0.72rem' }}>{item.lote.raza || 'Engorde'} · {item.edad.texto}</div>
-                        </td>
-                        <td>
-                          {item.galpon?.nombre || '-'}
-                          <div><Badge tone={item.lote.estado === 'activo' ? 'green' : 'gray'}>{item.lote.estado}</Badge></div>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <strong>{item.statsAcum.vivas.toLocaleString('es-CO')}</strong> / {item.statsAcum.inicial.toLocaleString('es-CO')}
-                        </td>
-                        <td style={{ textAlign: 'right', color: item.bajasSem > 0 ? '#dc2626' : 'inherit' }}>
-                          {item.bajasSem} <span className="muted" style={{ fontSize: '0.72rem' }}>({item.statsAcum.bajas} · {item.statsAcum.mortalidadPct.toFixed(1)}%)</span>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          {item.retiradasSem}
-                          {item.kgBeneficioSem > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{item.kgBeneficioSem.toFixed(1)} kg</div>}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>{item.ultimoPeso ? `${item.ultimoPeso} kg` : '-'}</td>
-                        <td style={{ textAlign: 'right' }}>
-                          {item.fin.kgConsumidos.toFixed(1)} kg
-                          <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(item.fin.costoAlimento.USD, 'USD')}</div>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>{formatMoneda(item.fin.otrosGastos.USD, 'USD')}</td>
-                        <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>{formatMoneda(item.fin.ingresos.USD, 'USD')}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: item.fin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>
-                          {formatMoneda(item.fin.resultado.USD, 'USD')}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
         </>
       )}
 
@@ -1209,21 +1143,17 @@ export default function Reportes() {
                 <thead>
                   <tr>
                     <th>Lote</th>
-                    <th>Galpón / Estado</th>
-                    <th style={{ textAlign: 'right' }}>Inicial / Vivas</th>
-                    <th style={{ textAlign: 'right' }}>Bajas (Sem. / Acum.)</th>
-                    <th style={{ textAlign: 'right' }}>Benef. / Vend. (Sem.)</th>
-                    <th style={{ textAlign: 'right' }}>Últ. Peso Prom.</th>
-                    <th style={{ textAlign: 'right' }}>Alimento (Sem.)</th>
-                    <th style={{ textAlign: 'right' }}>Otros Gastos</th>
-                    <th style={{ textAlign: 'right' }}>Ingresos</th>
-                    <th style={{ textAlign: 'right' }}>Resultado Sem.</th>
+                    <th style={{ textAlign: 'right' }}>Aves / Bajas</th>
+                    <th style={{ textAlign: 'right' }}>Benef. / Peso</th>
+                    <th style={{ textAlign: 'right' }}>Alimento</th>
+                    <th style={{ textAlign: 'right' }}>Gastos / Ingresos</th>
+                    <th style={{ textAlign: 'right' }}>Resultado</th>
                   </tr>
                 </thead>
                 <tbody>
                   {engordeLotesSemana.length === 0 ? (
                     <tr>
-                      <td colSpan={10}>
+                      <td colSpan={6}>
                         <EmptyState>No hubo lotes de engorde activos ni movimientos en esta semana.</EmptyState>
                       </td>
                     </tr>
@@ -1231,30 +1161,34 @@ export default function Reportes() {
                     engordeLotesSemana.map((item) => (
                       <tr key={item.lote.id}>
                         <td>
-                          <strong>{item.lote.codigo}</strong>
-                          <div className="muted" style={{ fontSize: '0.72rem' }}>{item.lote.raza || 'Engorde'} · {item.edad.texto}</div>
-                        </td>
-                        <td>
-                          {item.galpon?.nombre || '-'}
-                          <div><Badge tone={item.lote.estado === 'activo' ? 'green' : 'gray'}>{item.lote.estado}</Badge></div>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <strong>{item.statsAcum.vivas.toLocaleString('es-CO')}</strong> / {item.statsAcum.inicial.toLocaleString('es-CO')}
-                        </td>
-                        <td style={{ textAlign: 'right', color: item.bajasSem > 0 ? '#dc2626' : 'inherit' }}>
-                          {item.bajasSem} <span className="muted" style={{ fontSize: '0.72rem' }}>({item.statsAcum.bajas} · {item.statsAcum.mortalidadPct.toFixed(1)}%)</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong>{item.lote.codigo}</strong>
+                            <Badge tone={item.lote.estado === 'activo' ? 'green' : 'gray'}>{item.lote.estado}</Badge>
+                          </div>
+                          <div className="muted" style={{ fontSize: '0.72rem' }}>
+                            {item.galpon?.nombre || '-'} · {item.edad.texto}
+                          </div>
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          {item.retiradasSem}
-                          {item.kgBeneficioSem > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{item.kgBeneficioSem.toFixed(1)} kg</div>}
+                          <div><strong>{item.statsAcum.vivas.toLocaleString('es-CO')}</strong> / {item.statsAcum.inicial.toLocaleString('es-CO')}</div>
+                          <div style={{ fontSize: '0.72rem', color: item.bajasSem > 0 ? '#dc2626' : 'var(--text-muted)' }}>
+                            Bajas: {item.bajasSem} ({item.statsAcum.mortalidadPct.toFixed(1)}%)
+                          </div>
                         </td>
-                        <td style={{ textAlign: 'right' }}>{item.ultimoPeso ? `${item.ultimoPeso} kg` : '-'}</td>
                         <td style={{ textAlign: 'right' }}>
-                          {item.fin.kgConsumidos.toFixed(1)} kg
+                          <div>{item.retiradasSem} aves{item.kgBeneficioSem > 0 ? ` (${item.kgBeneficioSem.toFixed(1)} kg)` : ''}</div>
+                          <div className="muted" style={{ fontSize: '0.72rem' }}>
+                            Peso prom: {item.ultimoPeso ? `${item.ultimoPeso} kg` : '-'}
+                          </div>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div>{item.fin.kgConsumidos.toFixed(1)} kg</div>
                           <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(item.fin.costoAlimento.USD, 'USD')}</div>
                         </td>
-                        <td style={{ textAlign: 'right' }}>{formatMoneda(item.fin.otrosGastos.USD, 'USD')}</td>
-                        <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>{formatMoneda(item.fin.ingresos.USD, 'USD')}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          <div style={{ fontSize: '0.76rem' }}>Otros: {formatMoneda(item.fin.otrosGastos.USD, 'USD')}</div>
+                          <div style={{ color: '#047857', fontWeight: 600 }}>Ing: {formatMoneda(item.fin.ingresos.USD, 'USD')}</div>
+                        </td>
                         <td style={{ textAlign: 'right', fontWeight: 700, color: item.fin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>
                           {formatMoneda(item.fin.resultado.USD, 'USD')}
                         </td>
@@ -1638,21 +1572,17 @@ export default function Reportes() {
                     <thead>
                       <tr>
                         <th>Lote</th>
-                        <th>Galpón / Estado</th>
-                        <th style={{ textAlign: 'right' }}>Inicial / Vivas</th>
-                        <th style={{ textAlign: 'right' }}>Bajas (Mes / Acum.)</th>
-                        <th style={{ textAlign: 'right' }}>Benef. / Vend. (Mes)</th>
-                        <th style={{ textAlign: 'right' }}>Últ. Peso Prom.</th>
-                        <th style={{ textAlign: 'right' }}>Alimento (Mes)</th>
-                        <th style={{ textAlign: 'right' }}>Otros Gastos</th>
-                        <th style={{ textAlign: 'right' }}>Ingresos</th>
-                        <th style={{ textAlign: 'right' }}>Resultado Mes</th>
+                        <th style={{ textAlign: 'right' }}>Aves / Bajas</th>
+                        <th style={{ textAlign: 'right' }}>Benef. / Peso</th>
+                        <th style={{ textAlign: 'right' }}>Alimento</th>
+                        <th style={{ textAlign: 'right' }}>Gastos / Ingresos</th>
+                        <th style={{ textAlign: 'right' }}>Resultado</th>
                       </tr>
                     </thead>
                     <tbody>
                       {engordeLotesMes.length === 0 ? (
                         <tr>
-                          <td colSpan={10}>
+                          <td colSpan={6}>
                             <EmptyState>No hubo lotes de engorde activos ni movimientos en {mesSeleccionado}.</EmptyState>
                           </td>
                         </tr>
@@ -1660,30 +1590,34 @@ export default function Reportes() {
                         engordeLotesMes.map((item) => (
                           <tr key={item.lote.id}>
                             <td>
-                              <strong>{item.lote.codigo}</strong>
-                              <div className="muted" style={{ fontSize: '0.72rem' }}>{item.lote.raza || 'Engorde'} · {item.edad.texto}</div>
-                            </td>
-                            <td>
-                              {item.galpon?.nombre || '-'}
-                              <div><Badge tone={item.lote.estado === 'activo' ? 'green' : 'gray'}>{item.lote.estado}</Badge></div>
-                            </td>
-                            <td style={{ textAlign: 'right' }}>
-                              <strong>{item.statsAcum.vivas.toLocaleString('es-CO')}</strong> / {item.statsAcum.inicial.toLocaleString('es-CO')}
-                            </td>
-                            <td style={{ textAlign: 'right', color: item.bajasMes > 0 ? '#dc2626' : 'inherit' }}>
-                              {item.bajasMes} <span className="muted" style={{ fontSize: '0.72rem' }}>({item.statsAcum.bajas} · {item.statsAcum.mortalidadPct.toFixed(1)}%)</span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <strong>{item.lote.codigo}</strong>
+                                <Badge tone={item.lote.estado === 'activo' ? 'green' : 'gray'}>{item.lote.estado}</Badge>
+                              </div>
+                              <div className="muted" style={{ fontSize: '0.72rem' }}>
+                                {item.galpon?.nombre || '-'} · {item.edad.texto}
+                              </div>
                             </td>
                             <td style={{ textAlign: 'right' }}>
-                              {item.retiradasMes}
-                              {item.kgBeneficioMes > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{item.kgBeneficioMes.toFixed(1)} kg</div>}
+                              <div><strong>{item.statsAcum.vivas.toLocaleString('es-CO')}</strong> / {item.statsAcum.inicial.toLocaleString('es-CO')}</div>
+                              <div style={{ fontSize: '0.72rem', color: item.bajasMes > 0 ? '#dc2626' : 'var(--text-muted)' }}>
+                                Bajas: {item.bajasMes} ({item.statsAcum.mortalidadPct.toFixed(1)}%)
+                              </div>
                             </td>
-                            <td style={{ textAlign: 'right' }}>{item.ultimoPeso ? `${item.ultimoPeso} kg` : '-'}</td>
                             <td style={{ textAlign: 'right' }}>
-                              {item.fin.kgConsumidos.toFixed(1)} kg
+                              <div>{item.retiradasMes} aves{item.kgBeneficioMes > 0 ? ` (${item.kgBeneficioMes.toFixed(1)} kg)` : ''}</div>
+                              <div className="muted" style={{ fontSize: '0.72rem' }}>
+                                Peso prom: {item.ultimoPeso ? `${item.ultimoPeso} kg` : '-'}
+                              </div>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <div>{item.fin.kgConsumidos.toFixed(1)} kg</div>
                               <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(item.fin.costoAlimento.USD, 'USD')}</div>
                             </td>
-                            <td style={{ textAlign: 'right' }}>{formatMoneda(item.fin.otrosGastos.USD, 'USD')}</td>
-                            <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>{formatMoneda(item.fin.ingresos.USD, 'USD')}</td>
+                            <td style={{ textAlign: 'right' }}>
+                              <div style={{ fontSize: '0.76rem' }}>Otros: {formatMoneda(item.fin.otrosGastos.USD, 'USD')}</div>
+                              <div style={{ color: '#047857', fontWeight: 600 }}>Ing: {formatMoneda(item.fin.ingresos.USD, 'USD')}</div>
+                            </td>
                             <td style={{ textAlign: 'right', fontWeight: 700, color: item.fin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>
                               {formatMoneda(item.fin.resultado.USD, 'USD')}
                             </td>
@@ -1883,72 +1817,6 @@ export default function Reportes() {
                         </td>
                         <td style={{ textAlign: 'right' }}>
                           <span style={{ fontWeight: 600 }}>{r.pctDelTotal || '0'}%</span>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: '20px' }}>
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
-              <h3>Lotes de Engorde en la Semana ({formatFecha(diasSemana[0]?.fecha)} — {formatFecha(diasSemana[6]?.fecha)})</h3>
-            </div>
-            <div className="table-wrap" style={{ margin: 0, border: 'none' }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Lote</th>
-                    <th>Galpón / Estado</th>
-                    <th style={{ textAlign: 'right' }}>Inicial / Vivas</th>
-                    <th style={{ textAlign: 'right' }}>Bajas (Sem. / Acum.)</th>
-                    <th style={{ textAlign: 'right' }}>Benef. / Vend. (Sem.)</th>
-                    <th style={{ textAlign: 'right' }}>Últ. Peso Prom.</th>
-                    <th style={{ textAlign: 'right' }}>Alimento (Sem.)</th>
-                    <th style={{ textAlign: 'right' }}>Otros Gastos</th>
-                    <th style={{ textAlign: 'right' }}>Ingresos</th>
-                    <th style={{ textAlign: 'right' }}>Resultado Sem.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {engordeLotesSemana.length === 0 ? (
-                    <tr>
-                      <td colSpan={10}>
-                        <EmptyState>No hubo lotes de engorde activos ni movimientos en esta semana.</EmptyState>
-                      </td>
-                    </tr>
-                  ) : (
-                    engordeLotesSemana.map((item) => (
-                      <tr key={item.lote.id}>
-                        <td>
-                          <strong>{item.lote.codigo}</strong>
-                          <div className="muted" style={{ fontSize: '0.72rem' }}>{item.lote.raza || 'Engorde'} · {item.edad.texto}</div>
-                        </td>
-                        <td>
-                          {item.galpon?.nombre || '-'}
-                          <div><Badge tone={item.lote.estado === 'activo' ? 'green' : 'gray'}>{item.lote.estado}</Badge></div>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <strong>{item.statsAcum.vivas.toLocaleString('es-CO')}</strong> / {item.statsAcum.inicial.toLocaleString('es-CO')}
-                        </td>
-                        <td style={{ textAlign: 'right', color: item.bajasSem > 0 ? '#dc2626' : 'inherit' }}>
-                          {item.bajasSem} <span className="muted" style={{ fontSize: '0.72rem' }}>({item.statsAcum.bajas} · {item.statsAcum.mortalidadPct.toFixed(1)}%)</span>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          {item.retiradasSem}
-                          {item.kgBeneficioSem > 0 && <div className="muted" style={{ fontSize: '0.72rem' }}>{item.kgBeneficioSem.toFixed(1)} kg</div>}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>{item.ultimoPeso ? `${item.ultimoPeso} kg` : '-'}</td>
-                        <td style={{ textAlign: 'right' }}>
-                          {item.fin.kgConsumidos.toFixed(1)} kg
-                          <div className="muted" style={{ fontSize: '0.72rem' }}>{formatMoneda(item.fin.costoAlimento.USD, 'USD')}</div>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>{formatMoneda(item.fin.otrosGastos.USD, 'USD')}</td>
-                        <td style={{ textAlign: 'right', color: '#047857', fontWeight: 600 }}>{formatMoneda(item.fin.ingresos.USD, 'USD')}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: item.fin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>
-                          {formatMoneda(item.fin.resultado.USD, 'USD')}
                         </td>
                       </tr>
                     ))
