@@ -221,8 +221,9 @@ export default function Reportes() {
           cubetas: Math.floor(m.total / 30),
           promedioDiario: promDiario,
           posturaDiariaPct,
-          gastosUSD: finMes.gastosTotalesReales.USD,
-          gastosBs: finMes.gastosTotalesReales.Bs,
+          gastosUSD: finMes.gastosTotalesReales.USD + finMes.comprasInventario.USD,
+          gastosBs: finMes.gastosTotalesReales.Bs + finMes.comprasInventario.Bs,
+          comprasUSD: finMes.comprasInventario.USD,
           ingresosUSD: finMes.ingresos.USD,
           pctAptos: m.total > 0 ? ((m.aptos / m.total) * 100).toFixed(1) : '0.0',
           diffPct
@@ -261,7 +262,7 @@ export default function Reportes() {
   )
   const listaGastosMes = useMemo(() => {
     return (data?.finanzas || [])
-      .filter((f) => f.tipo === 'gasto' && !f.es_compra_inventario && (f.fecha || '').startsWith(mesSeleccionado))
+      .filter((f) => f.tipo === 'gasto' && (f.fecha || '').startsWith(mesSeleccionado))
       .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
   }, [data?.finanzas, mesSeleccionado])
 
@@ -1040,13 +1041,14 @@ export default function Reportes() {
 
               <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: '20px' }}>
                 <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                  <h3>Gastos del Mes ({mesSeleccionado})</h3>
+                  <h3>Compras y Gastos del Mes ({mesSeleccionado})</h3>
                   <div style={{ display: 'flex', gap: '12px', fontSize: '0.84rem', flexWrap: 'wrap' }}>
+                    <span>Compras inventario: <strong>{formatMoneda(finMesSeleccionado.comprasInventario.USD, 'USD')}</strong></span>
                     <span>Alimento consumido: <strong>{formatMoneda(finMesSeleccionado.costoAlimentoConsumido.USD, 'USD')}</strong></span>
                     <span>Otros gastos: <strong>{formatMoneda(finMesSeleccionado.gastosOperativos.USD, 'USD')}</strong></span>
-                    <span style={{ color: '#dc2626' }}>Total gastos: <strong>{formatMoneda(finMesSeleccionado.gastosTotalesReales.USD, 'USD')}</strong></span>
-                    {finMesSeleccionado.gastosTotalesReales.Bs > 0 && (
-                      <span style={{ color: '#dc2626' }}>({formatMoneda(finMesSeleccionado.gastosTotalesReales.Bs, 'Bs')})</span>
+                    <span style={{ color: '#dc2626' }}>Total desembolsos: <strong>{formatMoneda(finMesSeleccionado.gastosTotalesReales.USD + finMesSeleccionado.comprasInventario.USD, 'USD')}</strong></span>
+                    {(finMesSeleccionado.gastosTotalesReales.Bs + finMesSeleccionado.comprasInventario.Bs) > 0 && (
+                      <span style={{ color: '#dc2626' }}>({formatMoneda(finMesSeleccionado.gastosTotalesReales.Bs + finMesSeleccionado.comprasInventario.Bs, 'Bs')})</span>
                     )}
                   </div>
                 </div>
@@ -1071,7 +1073,7 @@ export default function Reportes() {
                           <tr key={g.id}>
                             <td>{formatFecha(g.fecha)}</td>
                             <td><Badge tone={g.linea === 'Engorde' ? 'orange' : g.linea === 'Ponedoras' ? 'blue' : 'gray'}>{g.linea}</Badge></td>
-                            <td><strong>{g.categoria}</strong></td>
+                            <td><strong>{g.categoria}</strong> {g.es_compra_inventario && <Badge tone="gold">Compra Inv.</Badge>}</td>
                             <td>{g.descripcion}</td>
                             <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 700 }}>{formatMoneda(g.monto, g.moneda || 'USD')}</td>
                           </tr>
