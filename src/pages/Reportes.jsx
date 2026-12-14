@@ -206,6 +206,10 @@ export default function Reportes() {
         const prev = idx > 0 ? arr[idx - 1] : null
         const diffPct = prev && prev.total > 0 ? (((m.total - prev.total) / prev.total) * 100).toFixed(1) : null
         const diasUnicos = m.dias.size || 1
+        const promDiario = Math.round(m.total / diasUnicos)
+        const posturaDiariaPct = gallinasPonedorasActivas > 0
+          ? ((promDiario / gallinasPonedorasActivas) * 100).toFixed(1)
+          : '0.0'
         return {
           mes: m.mes,
           total: m.total,
@@ -214,13 +218,14 @@ export default function Reportes() {
           sucios: m.sucios,
           mermas: m.rotos + m.sucios,
           cubetas: Math.floor(m.total / 30),
-          promedioDiario: Math.round(m.total / diasUnicos),
+          promedioDiario: promDiario,
+          posturaDiariaPct,
           pctAptos: m.total > 0 ? ((m.aptos / m.total) * 100).toFixed(1) : '0.0',
           diffPct
         }
       })
     return lista
-  }, [produccionesPermitidas, mesDesde, mesHasta])
+  }, [produccionesPermitidas, mesDesde, mesHasta, gallinasPonedorasActivas])
 
   function eliminarMesProduccion(mes) {
     const regs = (data?.produccion || []).filter((p) => (p.fecha || '').startsWith(mes))
@@ -390,7 +395,7 @@ export default function Reportes() {
       })
     } else if (tab === 'mensual' && verTodosMeses) {
       nombreArchivo = `comparativa_mensual_ponedoras_${hoyISO()}.csv`
-      filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', 'Variacion vs Mes Anterior']]
+      filas = [['Mes', 'Total Huevos', 'Aptos', '% Aptos', 'Rotos', 'Sucios', 'Cartones (30u)', 'Promedio Diario', '% Postura Diaria', 'Variacion vs Mes Anterior']]
       comparativaMeses.forEach((m) => {
         filas.push([
           m.mes,
@@ -401,6 +406,7 @@ export default function Reportes() {
           m.sucios,
           m.cubetas,
           m.promedioDiario,
+          `${m.posturaDiariaPct}%`,
           m.diffPct !== null ? `${m.diffPct}%` : '-'
         ])
       })
@@ -852,6 +858,7 @@ export default function Reportes() {
                         <th style={{ textAlign: 'right' }}>Aptos</th>
                         <th style={{ textAlign: 'right' }}>Mermas</th>
                         <th style={{ textAlign: 'right' }}>Prom. Diario</th>
+                        <th style={{ textAlign: 'center' }}>% Postura Diaria</th>
                         <th style={{ textAlign: 'center' }}>vs. Mes Anterior</th>
                         {esAdmin && <th style={{ textAlign: 'right' }}>Acción</th>}
                       </tr>
@@ -880,6 +887,11 @@ export default function Reportes() {
                             <td style={{ textAlign: 'right', color: '#047857' }}>{m.aptos.toLocaleString('es-CO')} ({m.pctAptos}%)</td>
                             <td style={{ textAlign: 'right', color: '#dc2626' }}>{m.mermas.toLocaleString('es-CO')}</td>
                             <td style={{ textAlign: 'right' }}>{m.promedioDiario.toLocaleString('es-CO')} u./d</td>
+                            <td style={{ textAlign: 'center' }}>
+                              <Badge tone={Number(m.posturaDiariaPct) >= 80 ? 'green' : 'gold'}>
+                                {m.posturaDiariaPct}%
+                              </Badge>
+                            </td>
                             <td style={{ textAlign: 'center' }}>
                               {m.diffPct !== null ? (
                                 <Badge tone={Number(m.diffPct) >= 0 ? 'green' : 'red'}>
@@ -920,8 +932,8 @@ export default function Reportes() {
             />
             <StatCard
               label="Promedio Diario del Mes"
-              value={`${promedioDiarioMes.toLocaleString('es-CO')} u./día`}
-              hint={`Calculado sobre ${diasUnicosMes} días registrados`}
+              value={`${promedioDiarioMes.toLocaleString('es-CO')} u./día (${gallinasPonedorasActivas > 0 ? ((promedioDiarioMes / gallinasPonedorasActivas) * 100).toFixed(1) : '0.0'}%)`}
+              hint={`Calculado sobre ${diasUnicosMes} días · ${gallinasPonedorasActivas.toLocaleString('es-CO')} ponedoras`}
               tone="gold"
               icon={BarChart3}
             />
