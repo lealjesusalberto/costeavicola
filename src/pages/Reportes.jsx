@@ -195,13 +195,14 @@ export default function Reportes() {
       if (mesDesde && mes < mesDesde) continue
       if (mesHasta && mes > mesHasta) continue
       if (!mapa[mes]) {
-        mapa[mes] = { mes, total: 0, aptos: 0, rotos: 0, sucios: 0, dias: new Set() }
+        mapa[mes] = { mes, total: 0, aptos: 0, rotos: 0, sucios: 0, dias: new Set(), lotes: new Set() }
       }
       mapa[mes].total += Number(p.total_huevos) || 0
       mapa[mes].aptos += Number(p.aptos) || 0
       mapa[mes].rotos += Number(p.rotos) || 0
       mapa[mes].sucios += Number(p.sucios) || 0
       mapa[mes].dias.add(p.fecha)
+      if (p.lote_id) mapa[mes].lotes.add(p.lote_id)
     }
     const lista = Object.values(mapa)
       .sort((a, b) => a.mes.localeCompare(b.mes))
@@ -216,6 +217,7 @@ export default function Reportes() {
         const finMes = calcularResumenIntegral(data, `${m.mes}-01`, `${m.mes}-31`)
         return {
           mes: m.mes,
+          lotesCodigos: [...m.lotes].map((id) => loteById[id]?.codigo || id),
           total: m.total,
           aptos: m.aptos,
           rotos: m.rotos,
@@ -305,17 +307,27 @@ export default function Reportes() {
         const kgBeneficio = movsMes.filter((m) => ['beneficio', 'venta'].includes(m.tipo)).reduce((s, m) => s + (Number(m.peso_total_kg) || 0), 0)
         const consumosMes = (data?.movimientos_insumos || []).filter((c) => c.tipo === 'consumo' && idsEngorde.has(c.lote_id) && (c.fecha || '').startsWith(mes))
         const kgAlimento = consumosMes.reduce((s, c) => s + (Number(c.cantidad_kg) || 0), 0)
-        const lotesEnMes = lotesEngorde.filter((l) => {
+        const lotesActivosMes = lotesEngorde.filter((l) => {
           const ing = (l.fecha_ingreso || '').slice(0, 7)
           const cie = (l.fecha_cierre || '').slice(0, 7)
+          const tieneMovMes = movsMes.some((m) => m.lote_id === l.id)
+          const tieneConsMes = consumosMes.some((c) => c.lote_id === l.id)
+          const tieneFinMes = (data?.finanzas || []).some((f) => f.lote_id === l.id && (f.fecha || '').startsWith(mes))
+          if (tieneMovMes || tieneConsMes || tieneFinMes) return true
           if (ing && ing > mes) return false
           if (l.estado === 'cerrado' && cie && cie < mes) return false
           return true
-        }).length
+        })
 
         return {
           mes,
-          lotesEnMes,
+          lotesEnMes: lotesActivosMes.length,
+          lotesLista: lotesActivosMes.map((l) => ({
+            id: l.id,
+            codigo: l.codigo,
+            estado: l.estado,
+            galpon: galponById[l.galpon_id]?.nombre || ''
+          })),
           bajas,
           retiradas,
           kgBeneficio,
@@ -1195,6 +1207,7 @@ export default function Reportes() {
                     <thead>
                       <tr>
                         <th>Mes</th>
+                        <th>Lotes</th>
                         <th style={{ textAlign: 'right' }}>Total Huevos</th>
                         <th style={{ textAlign: 'right' }}>Cartones (30u)</th>
                         <th style={{ textAlign: 'right' }}>Aptos</th>
@@ -1224,6 +1237,15 @@ export default function Reportes() {
                               >
                                 {m.mes}
                               </button>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                                {(m.lotesCodigos || []).length > 0
+                                  ? m.lotesCodigos.map((cod) => (
+                                    <Badge key={cod} tone="green">{cod}</Badge>
+                                  ))
+                                  : '-'}
+                              </div>
                             </td>
                             <td style={{ textAlign: 'right', fontWeight: 700 }}>{m.total.toLocaleString('es-CO')}</td>
                             <td style={{ textAlign: 'right' }}>{m.cubetas.toLocaleString('es-CO')}</td>
@@ -1275,7 +1297,7 @@ export default function Reportes() {
                     <thead>
                       <tr>
                         <th>Mes</th>
-                        <th style={{ textAlign: 'center' }}>Lotes en Mes</th>
+                        <th>Lotes Identificados</th>
                         <th style={{ textAlign: 'right' }}>Bajas</th>
                         <th style={{ textAlign: 'right' }}>Beneficiadas / Vendidas</th>
                         <th style={{ textAlign: 'right' }}>Alimento (kg)</th>
@@ -1303,7 +1325,19 @@ export default function Reportes() {
                                 {e.mes}
                               </button>
                             </td>
-                            <td style={{ textAlign: 'center' }}>{e.lotesEnMes}</td>
+                            <td>
+                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                {(e.lotesLista || []).length > 0 ? (
+                                  e.lotesLista.map((l) => (
+                                    <Badge key={l.id} tone={l.estado === 'activo' ? 'gold' : 'gray'}>
+                                      {l.codigo}{l.galpon ? ` (${l.galpon})` : ''}
+                                    </Badge>
+                                  ))
+                                ) : (
+                                  <span className="muted">{e.lotesEnMes} lote(s)</span>
+                                )}
+                              </div>
+                            </td>
                             <td style={{ textAlign: 'right', color: e.bajas > 0 ? '#dc2626' : 'inherit' }}>{e.bajas.toLocaleString('es-CO')}</td>
                             <td style={{ textAlign: 'right' }}>
                               {e.retiradas.toLocaleString('es-CO')} aves
