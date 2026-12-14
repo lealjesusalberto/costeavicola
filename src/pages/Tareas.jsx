@@ -57,6 +57,7 @@ export default function Tareas() {
     }
   }, [])
 
+  const [mostrarLeidas, setMostrarLeidas] = useState(false)
   const [fEstado, setFEstado] = useState('')
   const [fAsignado, setFAsignado] = useState('')
   const [modalAbierto, setModalAbierto] = useState(false)
@@ -74,7 +75,31 @@ export default function Tareas() {
   const loteById = Object.fromEntries(data.lotes.map((l) => [l.id, l]))
   const trabajadores = data.usuarios.filter((u) => u.activo)
   const config = getConfig()
-  const alertasSistema = useMemo(() => generarAlertasSistema(data, config, hoyISO()), [data, config])
+  const todasAlertasSistema = useMemo(() => generarAlertasSistema(data, config, hoyISO(), true), [data, config])
+  const alertasSistema = todasAlertasSistema.filter((a) => !a.leida)
+  const alertasLeidas = todasAlertasSistema.filter((a) => a.leida)
+  const alertasVisibles = mostrarLeidas ? todasAlertasSistema : alertasSistema
+
+  function marcarAlertaLeida(alId) {
+    const actuales = Array.isArray(config.alertas_leidas) ? config.alertas_leidas : []
+    if (!actuales.includes(alId)) {
+      update('configuracion', 'config_general', { alertas_leidas: [...actuales, alId] })
+      bump()
+    }
+  }
+
+  function restaurarAlerta(alId) {
+    const actuales = Array.isArray(config.alertas_leidas) ? config.alertas_leidas : []
+    update('configuracion', 'config_general', { alertas_leidas: actuales.filter((id) => id !== alId) })
+    bump()
+  }
+
+  function marcarTodasLeidas() {
+    const actuales = new Set(Array.isArray(config.alertas_leidas) ? config.alertas_leidas : [])
+    for (const al of alertasSistema) actuales.add(al.id)
+    update('configuracion', 'config_general', { alertas_leidas: Array.from(actuales) })
+    bump()
+  }
 
   const tareasVisibles = [...data.tareas]
     .filter((t) => esAdmin || t.asignado_a === user.id)
@@ -233,17 +258,44 @@ export default function Tareas() {
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <AlertTriangle size={18} /> Alertas Automáticas ({alertasSistema.length})
           </h2>
-          <Link to="/configuracion" className="btn btn-outline btn-sm">Configurar Umbrales</Link>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {alertasSistema.length > 0 && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={marcarTodasLeidas}>
+                <Check size={13} /> Marcar todas leídas
+              </button>
+            )}
+            {alertasLeidas.length > 0 && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setMostrarLeidas((v) => !v)}>
+                {mostrarLeidas ? 'Ocultar leídas' : `Ver leídas (${alertasLeidas.length})`}
+              </button>
+            )}
+            <Link to="/configuracion" className="btn btn-outline btn-sm">Configurar Umbrales</Link>
+          </div>
         </div>
-        {alertasSistema.length === 0 ? (
+        {alertasVisibles.length === 0 ? (
           <p className="muted" style={{ fontSize: '0.84rem' }}>Todo al día. No hay alertas pendientes en este momento.</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {alertasSistema.map((al) => (
-              <div key={al.id} className="card" style={{ padding: '10px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', background: 'var(--surface-secondary)' }}>
+            {alertasVisibles.map((al) => (
+              <div
+                key={al.id}
+                className="card"
+                style={{
+                  padding: '10px 12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  background: 'var(--surface-secondary)',
+                  opacity: al.leida ? 0.6 : 1
+                }}
+              >
                 <div>
                   <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Badge tone={PRIORIDADES[al.prioridad] || 'gray'}>{al.prioridad}</Badge>
+                    <Badge tone={al.leida ? 'gray' : (PRIORIDADES[al.prioridad] || 'gray')}>
+                      {al.leida ? 'leída' : al.prioridad}
+                    </Badge>
                     {al.lote_codigo && <Badge tone="blue">{al.lote_codigo}</Badge>}
                     <strong style={{ fontSize: '0.88rem' }}>{al.titulo}</strong>
                   </div>
@@ -251,9 +303,20 @@ export default function Tareas() {
                     {al.detalle} · Fecha ref.: {formatFecha(al.fecha)}
                   </div>
                 </div>
-                <Link to={al.ruta} className="btn btn-outline btn-sm">
-                  Atender <ArrowRight size={13} />
-                </Link>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  {al.leida ? (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => restaurarAlerta(al.id)}>
+                      Restaurar
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => marcarAlertaLeida(al.id)} title="Marcar como ya leída">
+                      <Check size={13} /> Leída
+                    </button>
+                  )}
+                  <Link to={al.ruta} className="btn btn-outline btn-sm">
+                    Atender <ArrowRight size={13} />
+                  </Link>
+                </div>
               </div>
             ))}
           </div>

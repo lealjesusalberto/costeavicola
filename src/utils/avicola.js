@@ -150,8 +150,9 @@ function diffDiasISO(desdeISO, hastaISO) {
   return Math.round((b - a) / (24 * 3600 * 1000))
 }
 
-export function generarAlertasSistema(data, config, hoyISO) {
+export function generarAlertasSistema(data, config, hoyISO, incluirLeidas = false) {
   const alertas = []
+  const leidasSet = new Set(Array.isArray(config?.alertas_leidas) ? config.alertas_leidas : [])
   const lotesActivos = (data.lotes || []).filter((l) => l.estado === 'activo')
   const loteById = Object.fromEntries((data.lotes || []).map((l) => [l.id, l]))
 
@@ -306,7 +307,12 @@ export function generarAlertasSistema(data, config, hoyISO) {
     }
   }
 
-  return alertas.sort((a, b) => {
+  const filtradas = alertas
+    .map((a) => ({ ...a, leida: leidasSet.has(a.id) }))
+    .filter((a) => incluirLeidas || !a.leida)
+
+  return filtradas.sort((a, b) => {
+    if (a.leida !== b.leida) return a.leida ? 1 : -1
     const p = { alta: 0, media: 1, baja: 2 }
     return (p[a.prioridad] ?? 3) - (p[b.prioridad] ?? 3)
   })
