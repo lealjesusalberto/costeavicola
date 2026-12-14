@@ -14,7 +14,8 @@ import {
   Edit2,
   Trash2,
   SlidersHorizontal,
-  DollarSign
+  DollarSign,
+  Egg
 } from 'lucide-react'
 
 const CATEGORIAS = [
@@ -62,6 +63,12 @@ export default function Insumos() {
   const [errorForm, setErrorForm] = useState('')
   const config = getConfig()
   const tasaActiva = getTasaActiva(config)
+
+  const totalAptosHuevos = (data.produccion || []).reduce((s, p) => s + (Number(p.aptos) || 0), 0)
+  const totalSalidasHuevos = (data.movimientos_huevos || []).reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+  const huevosDisponibles = Math.max(0, totalAptosHuevos - totalSalidasHuevos)
+  const huevosCartones = Math.floor(huevosDisponibles / 30)
+  const huevosSueltos = huevosDisponibles % 30
 
   function abrirModalProd(item = {}) {
     setErrorForm('')
@@ -562,6 +569,13 @@ export default function Insumos() {
           icon={Package}
         />
         <StatCard
+          label="Huevos Disponibles"
+          value={`${huevosDisponibles.toLocaleString('es-CO')} u.`}
+          hint={`${huevosCartones} cartones (30u) + ${huevosSueltos} sueltos`}
+          tone="gold"
+          icon={Egg}
+        />
+        <StatCard
           label="Stock Bajo Mínimo"
           value={bajosStock.length}
           hint={bajosStock.length > 0 ? 'Requiere reposición' : 'Niveles óptimos'}
@@ -584,11 +598,32 @@ export default function Insumos() {
           <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
             <select value={fCat} onChange={(e) => setFCat(e.target.value)} style={{ width: 'auto', padding: '7px 10px' }}>
               <option value="">Todas las categorías</option>
+              <option value="huevos">Huevos recolectados</option>
               {CATEGORIAS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
           </div>
 
-          {insumosFiltrados.length === 0 ? (
+          {(!fCat || fCat === 'huevos') && (
+            <div className="card" style={{ padding: '14px 16px', marginBottom: '10px', borderLeft: '4px solid #d97706' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Egg size={16} style={{ color: '#d97706' }} />
+                    <strong style={{ fontSize: '1rem' }}>Huevos Comerciales Aptos (Recolección)</strong>
+                    <Badge tone="gold">Inventario Automático</Badge>
+                  </div>
+                  <div style={{ fontSize: '1.15rem', fontWeight: 700, color: '#047857', marginTop: '6px' }}>
+                    {huevosDisponibles.toLocaleString('es-CO')} unidades · ({huevosCartones} cartones de 30u + {huevosSueltos} u.)
+                  </div>
+                  <div className="muted" style={{ fontSize: '0.8rem', marginTop: '4px' }}>
+                    Recolectados aptos: <strong>{totalAptosHuevos.toLocaleString('es-CO')} u.</strong> · Salidas (ventas/consumos): <strong>{totalSalidasHuevos.toLocaleString('es-CO')} u.</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {fCat !== 'huevos' && insumosFiltrados.length === 0 ? (
             <EmptyState>No hay productos registrados en el inventario.</EmptyState>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
