@@ -66,6 +66,9 @@ export default function Dashboard() {
   const huevosPeriodo = prodVisible
     .filter((p) => (!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta))
     .reduce((s, p) => s + p.total_huevos, 0)
+  const totalAptosGlobal = prodVisible.reduce((s, p) => s + (Number(p.aptos) || 0), 0)
+  const totalSalidasGlobal = (data.movimientos_huevos || []).reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+  const huevosDisponibles = Math.max(0, totalAptosGlobal - totalSalidasGlobal)
 
   // Población y postura
   const activos = lotesVisibles.filter((l) => l.estado === 'activo')
@@ -226,7 +229,7 @@ export default function Dashboard() {
         <StatCard
           label="Huevos Recolectados"
           value={`${huevosHoy.toLocaleString('es-CO')} hoy`}
-          hint={`Período: ${huevosPeriodo.toLocaleString('es-CO')} u. (${Math.floor(huevosPeriodo / 30)} cub.)`}
+          hint={`Período: ${huevosPeriodo.toLocaleString('es-CO')} u. · Disp.: ${huevosDisponibles.toLocaleString('es-CO')} u. (${(huevosDisponibles / 30).toFixed(1)} cart.)`}
           tone="green"
           icon={Egg}
         />

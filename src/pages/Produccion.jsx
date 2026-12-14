@@ -27,7 +27,18 @@ export default function Produccion() {
   const [fFechaHasta, setFFechaHasta] = useState('')
   const [fLote, setFLote] = useState('')
   const [modalAbierto, setModalAbierto] = useState(false)
-  const [modalSalida, setModalSalida] = useState(false)
+  const [modalSalida, setModalSalida] = useState(null)
+  const [salidaForm, setSalidaForm] = useState({
+    tipo: 'venta',
+    fecha: hoyISO(),
+    presentacion: 'carton',
+    cantidad: '1',
+    precio_unit: '',
+    moneda: 'USD',
+    monto: '',
+    lote_id: '',
+    observaciones: ''
+  })
   const [editandoId, setEditandoId] = useState(null)
   const [form, setForm] = useState(FORM_VACIO)
   const [errorForm, setErrorForm] = useState('')
@@ -110,25 +121,67 @@ export default function Produccion() {
     : gallinasActivas
   const prodPorGallinaRango = gallinasBaseRango > 0 ? (totalRangoHuevos / gallinasBaseRango).toFixed(2) : '0.00'
 
+  function abrirSalidaModal(m = {}) {
+    setErrorForm('')
+    const cantInit = m.id ? String(m.cantidad || 0) : '1'
+    const presInit = m.id ? 'unidades' : 'carton'
+    setSalidaForm({
+      tipo: m.tipo || 'venta',
+      fecha: m.fecha || hoyISO(),
+      presentacion: presInit,
+      cantidad: cantInit,
+      precio_unit: '',
+      moneda: m.moneda || 'USD',
+      monto: m.monto ? String(m.monto) : '',
+      lote_id: m.lote_id || '',
+      observaciones: m.observaciones || ''
+    })
+    setModalSalida(m)
+  }
+
+  function factorPresentacionHuevo(pres) {
+    if (pres === 'carton') return 30
+    if (pres === 'medio_carton') return 15
+    return 1
+  }
+
+  function actualizarSalidaForm(campo, valor) {
+    setSalidaForm((prev) => {
+      const next = { ...prev, [campo]: valor }
+      const cant = Number(next.cantidad) || 0
+      const pUnit = Number(next.precio_unit) || 0
+      if ((campo === 'cantidad' || campo === 'precio_unit' || campo === 'presentacion') && pUnit > 0) {
+        next.monto = (cant * pUnit).toFixed(2)
+      }
+      return next
+    })
+  }
+
   function guardarSalidaHuevo(e) {
     e.preventDefault()
-    const f = Object.fromEntries(new FormData(e.target).entries())
-    const cantidad = Number(f.cantidad) || 0
-    if (cantidad <= 0) return setErrorForm('Ingresa una cantidad de huevos mayor a 0.')
-    if (f.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
+    const cantIngresada = Number(salidaForm.cantidad) || 0
+    const factor = factorPresentacionHuevo(salidaForm.presentacion)
+    const cantidad = Math.round(cantIngresada * factor)
+    if (cantidad <= 0) return setErrorForm('Ingresa una cantidad mayor a 0.')
+    if (salidaForm.fecha > hoyISO()) return setErrorForm('No se permiten fechas futuras.')
 
-    const monto = Number(f.monto) || 0
-    const moneda = f.moneda || 'USD'
+    const dispParaValidar = modalSalida?.id ? huevosDisponibles + (Number(modalSalida.cantidad) || 0) : huevosDisponibles
+    if (cantidad > dispParaValidar) {
+      return setErrorForm(`No puedes descontar ${cantidad} huevos. Solo hay ${dispParaValidar} huevos disponibles (${(dispParaValidar / 30).toFixed(1)} cartones).`)
+    }
+
+    const monto = Number(salidaForm.monto) || 0
+    const moneda = salidaForm.moneda || 'USD'
 
     if (modalSalida?.id) {
       const cambios = {
-        fecha: f.fecha,
-        tipo: f.tipo,
-        lote_id: f.lote_id || '',
+        fecha: salidaForm.fecha,
+        tipo: salidaForm.tipo,
+        lote_id: salidaForm.lote_id || '',
         cantidad,
         monto,
         moneda,
-        observaciones: f.observaciones?.trim() || ''
+        observaciones: salidaForm.observaciones?.trim() || ''
       }
       registrarAuditoria({
         entidad: 'movimientos_huevos',
@@ -143,11 +196,11 @@ export default function Produccion() {
       const finVinculada = (data.finanzas || []).find((fin) => fin.movimiento_huevo_id === modalSalida.id)
       if (finVinculada) {
         update('finanzas', finVinculada.id, {
-          fecha: f.fecha,
+          fecha: salidaForm.fecha,
           monto,
           moneda,
-          lote_id: f.lote_id || '',
-          descripcion: `Venta de ${cantidad} huevos (${Math.floor(cantidad / 30)} cubetas)${f.observaciones ? ` · ${f.observaciones.trim()}` : ''}`
+          lote_id: salidaForm.lote_id || '',
+          descripcion: `Venta de ${cantidad} huevos (${(cantidad / 30).toFixed(1)} cartones)${salidaForm.observaciones ? ` · ${salidaForm.observaciones.trim()}` : ''}`
         })
       }
       setModalSalida(null)
@@ -157,34 +210,42 @@ export default function Produccion() {
       return
     }
 
+    const descPres =
+      salidaForm.presentacion === 'carton'
+        ? `${cantIngresada} cartón(es) (${cantidad} u.)`
+        : salidaForm.presentacion === 'medio_carton'
+          ? `${cantIngresada} medio cartón(es) (${cantidad} u.)`
+          : `${cantidad} huevos`
+
     const salida = insert('movimientos_huevos', {
-      fecha: f.fecha,
-      tipo: f.tipo, // 'venta' | 'descarte' | 'roto' | 'uso_interno'
-      lote_id: f.lote_id || '',
+      fecha: salidaForm.fecha,
+      tipo: salidaForm.tipo,
+      lote_id: salidaForm.lote_id || '',
       cantidad,
+      presentacion: salidaForm.presentacion,
       monto,
       moneda,
-      observaciones: f.observaciones?.trim() || '',
+      observaciones: salidaForm.observaciones?.trim() || descPres,
       usuario_id: user?.id || 'u_admin'
     })
 
-    if (f.tipo === 'venta' && monto > 0) {
+    if (salidaForm.tipo === 'venta' && monto > 0) {
       insert('finanzas', {
-        fecha: f.fecha,
+        fecha: salidaForm.fecha,
         tipo: 'ingreso',
         categoria: 'Venta de huevos',
-        descripcion: `Venta de ${cantidad} huevos (${Math.floor(cantidad / 30)} cubetas)${f.observaciones ? ` · ${f.observaciones.trim()}` : ''}`,
+        descripcion: `Venta de ${descPres}${salidaForm.observaciones ? ` · ${salidaForm.observaciones.trim()}` : ''}`,
         monto,
         moneda,
         linea: 'Ponedoras',
-        lote_id: f.lote_id || '',
+        lote_id: salidaForm.lote_id || '',
         movimiento_huevo_id: salida.id,
         usuario_id: user?.id || 'u_admin'
       })
     }
 
     setModalSalida(null)
-    setToastMsg('✓ Movimiento de huevos registrado')
+    setToastMsg(`✓ Descontados ${cantidad} huevos del inventario`)
     bump()
     setTimeout(() => setToastMsg(''), 3500)
   }
@@ -349,7 +410,7 @@ export default function Produccion() {
               <button
                 className="btn btn-outline btn-sm"
                 style={{ borderColor: 'rgba(255,255,255,0.4)', color: '#fff', background: 'rgba(16,185,129,0.28)' }}
-                onClick={() => { setErrorForm(''); setModalSalida({}) }}
+                onClick={() => abrirSalidaModal({})}
               >
                 <DollarSign size={16} /> + Venta / Salida
               </button>
@@ -394,7 +455,7 @@ export default function Produccion() {
           <StatCard
             label="Huevos Disponibles"
             value={`${huevosDisponibles.toLocaleString('es-CO')} u.`}
-            hint={`${Math.floor(huevosDisponibles / 30)} cubetas en inventario`}
+            hint={`${(huevosDisponibles / 30).toFixed(1)} cartones en inventario`}
             tone="green"
             icon={Package}
           />
@@ -512,7 +573,7 @@ export default function Produccion() {
                   </div>
                   {esAdmin && (
                     <div style={{ display: 'flex', gap: '4px' }}>
-                      <button className="btn btn-outline btn-sm" onClick={() => { setErrorForm(''); setModalSalida(m) }} title="Corregir salida">
+                      <button className="btn btn-outline btn-sm" onClick={() => abrirSalidaModal(m)} title="Corregir salida">
                         <Edit2 size={13} />
                       </button>
                       <button className="btn btn-danger btn-sm" onClick={() => eliminarSalidaHuevo(m)}>
@@ -750,7 +811,7 @@ export default function Produccion() {
           <form onSubmit={guardarSalidaHuevo}>
             <div className="form-row">
               <Field label="Tipo">
-                <select name="tipo" defaultValue={modalSalida.tipo || 'venta'}>
+                <select value={salidaForm.tipo} onChange={(e) => actualizarSalidaForm('tipo', e.target.value)}>
                   <option value="venta">Venta de huevos</option>
                   <option value="descarte">Descarte</option>
                   <option value="roto">Rotos en almacén</option>
@@ -758,36 +819,80 @@ export default function Produccion() {
                 </select>
               </Field>
               <Field label="Fecha">
-                <input type="date" name="fecha" defaultValue={modalSalida.fecha || hoyISO()} max={hoyISO()} required />
+                <input type="date" value={salidaForm.fecha} max={hoyISO()} onChange={(e) => actualizarSalidaForm('fecha', e.target.value)} required />
               </Field>
             </div>
             <div className="form-row">
-              <Field label="Cantidad de huevos (unidades)" hint={`Disponibles: ${huevosDisponibles} u.`}>
-                <input type="number" min="1" name="cantidad" defaultValue={modalSalida.cantidad ?? ''} placeholder="Ej.: 300" required />
+              <Field label="Presentación de venta">
+                <select value={salidaForm.presentacion} onChange={(e) => actualizarSalidaForm('presentacion', e.target.value)}>
+                  <option value="carton">Cartón completo (30 huevos)</option>
+                  <option value="medio_carton">Medio cartón (15 huevos)</option>
+                  <option value="unidades">Unidades (huevos sueltos)</option>
+                </select>
               </Field>
+              <Field
+                label={salidaForm.presentacion === 'carton' ? 'Cantidad de cartones' : salidaForm.presentacion === 'medio_carton' ? 'Cantidad de medios cartones' : 'Cantidad de huevos'}
+                hint={`Disponibles: ${huevosDisponibles} u. (${(huevosDisponibles / 30).toFixed(1)} cartones)`}
+              >
+                <input
+                  type="number"
+                  step={salidaForm.presentacion === 'unidades' ? '1' : '0.5'}
+                  min={salidaForm.presentacion === 'unidades' ? '1' : '0.5'}
+                  value={salidaForm.cantidad}
+                  onChange={(e) => actualizarSalidaForm('cantidad', e.target.value)}
+                  required
+                />
+              </Field>
+            </div>
+
+            <div className="card" style={{ padding: '8px 12px', marginBottom: '10px', background: 'var(--surface-secondary)', fontSize: '0.82rem' }}>
+              <strong>Huevos a descontar del inventario:</strong>{' '}
+              <span style={{ color: '#047857', fontWeight: 700 }}>
+                {Math.round((Number(salidaForm.cantidad) || 0) * factorPresentacionHuevo(salidaForm.presentacion))} huevos
+              </span>
+            </div>
+
+            <div className="form-row">
+              <Field label={`Precio por ${salidaForm.presentacion === 'carton' ? 'cartón' : salidaForm.presentacion === 'medio_carton' ? 'medio cartón' : 'unidad'} (opcional)`}>
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={salidaForm.precio_unit}
+                  onChange={(e) => actualizarSalidaForm('precio_unit', e.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Monto total recibido">
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={salidaForm.monto}
+                  onChange={(e) => actualizarSalidaForm('monto', e.target.value)}
+                  placeholder="0.00"
+                />
+              </Field>
+              <Field label="Moneda">
+                <select value={salidaForm.moneda} onChange={(e) => actualizarSalidaForm('moneda', e.target.value)}>
+                  <option value="USD">USD ($)</option>
+                  <option value="Bs">Bolívares (Bs)</option>
+                </select>
+              </Field>
+            </div>
+            <div className="form-row">
               <Field label="Lote (opcional)">
-                <select name="lote_id" defaultValue={modalSalida.lote_id || ''}>
+                <select value={salidaForm.lote_id} onChange={(e) => actualizarSalidaForm('lote_id', e.target.value)}>
                   <option value="">General / Varios lotes</option>
                   {data.lotes.filter((l) => l.tipo_ave === 'ponedora').map((l) => (
                     <option key={l.id} value={l.id}>{l.codigo}</option>
                   ))}
                 </select>
               </Field>
-            </div>
-            <div className="form-row">
-              <Field label="Monto recibido (si es venta)">
-                <input type="number" step="0.01" min="0" name="monto" defaultValue={modalSalida.monto ?? ''} placeholder="0.00" />
-              </Field>
-              <Field label="Moneda">
-                <select name="moneda" defaultValue={modalSalida.moneda || 'USD'}>
-                  <option value="USD">USD ($)</option>
-                  <option value="Bs">Bolívares (Bs)</option>
-                </select>
+              <Field label="Cliente / Observaciones">
+                <input value={salidaForm.observaciones} onChange={(e) => actualizarSalidaForm('observaciones', e.target.value)} placeholder="Opcional" />
               </Field>
             </div>
-            <Field label="Observaciones / Cliente">
-              <input name="observaciones" defaultValue={modalSalida.observaciones || ''} placeholder="Opcional" />
-            </Field>
             {errorForm && <div className="alert alert-error">{errorForm}</div>}
             <div className="modal-foot">
               <button type="button" className="btn btn-outline" onClick={() => setModalSalida(null)}>Cancelar</button>
