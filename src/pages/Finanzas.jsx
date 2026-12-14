@@ -48,7 +48,7 @@ export default function Finanzas() {
 
   useEffect(() => {
     if (!config.tasa_bcv) {
-      obtenerTasasDesdeApi().then(() => bump()).catch(() => {})
+      obtenerTasasDesdeApi().then(() => bump()).catch(() => { })
     }
     const handleSync = () => bump()
     window.addEventListener('avicola_db_synced', handleSync)
@@ -117,8 +117,13 @@ export default function Finanzas() {
     montoUSD: '',
     montoBs: '',
     moneda: 'USD',
-    categoria: ''
+    categoria: '',
+    invInsumoId: ''
   })
+
+  const totalAptosHuevos = (data.produccion || []).reduce((s, p) => s + (Number(p.aptos) || 0), 0)
+  const totalSalidasHuevos = (data.movimientos_huevos || []).reduce((s, m) => s + (Number(m.cantidad) || 0), 0)
+  const huevosDisponibles = Math.max(0, totalAptosHuevos - totalSalidasHuevos)
 
   function obtenerValorTasaPorFuente(fuente) {
     if (fuente === 'usdt') return Number(config.tasa_usdt_binance || config.tasa_paralelo) || 0
@@ -149,7 +154,8 @@ export default function Finanzas() {
       montoUSD: usdInit,
       montoBs: bsInit,
       moneda: monInit,
-      categoria: init.categoria || ''
+      categoria: init.categoria || '',
+      invInsumoId: init.categoria === 'Venta de huevos' ? '__huevos__' : ''
     })
     setModal(init)
   }
@@ -220,8 +226,8 @@ export default function Finanzas() {
     } else {
       let extraVinculo = {}
 
-      // Afectar inventario de huevos si es Venta de huevos con cantidad
-      if (datos.tipo === 'ingreso' && datos.categoria === 'Venta de huevos' && Number(f.inv_huevos_cant) > 0) {
+      // Afectar inventario de huevos si es Venta de huevos o se eligió Huevos en inventario
+      if (datos.tipo === 'ingreso' && (convModal.invInsumoId === '__huevos__' || datos.categoria === 'Venta de huevos') && Number(f.inv_huevos_cant) > 0) {
         const factor = f.inv_huevos_pres === 'carton' ? 30 : f.inv_huevos_pres === 'medio_carton' ? 15 : 1
         const cantHuevos = Math.round(Number(f.inv_huevos_cant) * factor)
         if (cantHuevos > 0) {
@@ -241,7 +247,7 @@ export default function Finanzas() {
       }
 
       // Afectar inventario de insumos o pollo beneficiado si se seleccionó producto y cantidad
-      if (f.inv_insumo_id && Number(f.inv_cant) > 0) {
+      if (f.inv_insumo_id && f.inv_insumo_id !== '__huevos__' && Number(f.inv_cant) > 0) {
         const prod = (data.insumos || []).find((i) => i.id === f.inv_insumo_id)
         if (prod) {
           let cantInv = Number(f.inv_cant) || 0
@@ -374,7 +380,7 @@ export default function Finanzas() {
         </div>
         <button
           className="btn btn-outline btn-sm"
-          onClick={() => obtenerTasasDesdeApi().then(() => { setToastMsg('✓ Tasa actualizada desde API'); bump(); setTimeout(() => setToastMsg(''), 2500) }).catch(() => {})}
+          onClick={() => obtenerTasasDesdeApi().then(() => { setToastMsg('✓ Tasa actualizada desde API'); bump(); setTimeout(() => setToastMsg(''), 2500) }).catch(() => { })}
         >
           <RefreshCw size={13} /> Actualizar Tasa
         </button>
@@ -549,7 +555,14 @@ export default function Finanzas() {
                 <select
                   name="categoria"
                   value={convModal.categoria}
-                  onChange={(e) => setConvModal((prev) => ({ ...prev, categoria: e.target.value }))}
+                  onChange={(e) => {
+                    const cat = e.target.value
+                    setConvModal((prev) => ({
+                      ...prev,
+                      categoria: cat,
+                      invInsumoId: cat === 'Venta de huevos' ? '__huevos__' : (prev.invInsumoId === '__huevos__' ? '' : prev.invInsumoId)
+                    }))
+                  }}
                   required
                 >
                   <option value="">Selecciona categoría…</option>
@@ -617,7 +630,27 @@ export default function Finanzas() {
                 <strong style={{ fontSize: '0.82rem', display: 'block', marginBottom: '6px' }}>
                   Vincular con Inventario (opcional)
                 </strong>
-                {modal.tipo === 'ingreso' && convModal.categoria === 'Venta de huevos' ? (
+                <Field label={modal.tipo === 'ingreso' ? 'Producto / Huevos que salen de inventario' : 'Producto que entra a inventario'}>
+                  <select
+                    name="inv_insumo_id"
+                    value={convModal.invInsumoId}
+                    onChange={(e) => setConvModal((prev) => ({ ...prev, invInsumoId: e.target.value }))}
+                  >
+                    <option value="">No afectar inventario…</option>
+                    {modal.tipo === 'ingreso' && (
+                      <option value="__huevos__">
+                        Huevos (Disponibles: {huevosDisponibles.toLocaleString('es-CO')} u. · {(huevosDisponibles / 30).toFixed(1)} cart.)
+                      </option>
+                    )}
+                    {(data.insumos || []).map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.nombre} (Disp: {i.existencia_actual} {i.unidad}{i.presentacion_kg ? ` · ${i.presentacion_kg}kg/saco` : ''})
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+
+                {modal.tipo === 'ingreso' && (convModal.invInsumoId === '__huevos__' || convModal.categoria === 'Venta de huevos') ? (
                   <div className="form-row">
                     <Field label="Presentación de huevos">
                       <select name="inv_huevos_pres" defaultValue="carton">
@@ -630,29 +663,17 @@ export default function Finanzas() {
                       <input type="number" step="0.5" min="0" name="inv_huevos_cant" placeholder="0" />
                     </Field>
                   </div>
-                ) : (
+                ) : convModal.invInsumoId ? (
                   <>
-                    <div className="form-row">
-                      <Field label={modal.tipo === 'ingreso' ? 'Producto que sale de inventario' : 'Producto que entra a inventario'}>
-                        <select name="inv_insumo_id" defaultValue="">
-                          <option value="">No afectar inventario…</option>
-                          {(data.insumos || []).map((i) => (
-                            <option key={i.id} value={i.id}>
-                              {i.nombre} (Disp: {i.existencia_actual} {i.unidad}{i.presentacion_kg ? ` · ${i.presentacion_kg}kg/saco` : ''})
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Cantidad (kg / u. / sacos)">
-                        <input type="number" step="0.01" min="0" name="inv_cant" placeholder="0" />
-                      </Field>
-                    </div>
+                    <Field label="Cantidad (kg / u. / sacos)">
+                      <input type="number" step="0.01" min="0" name="inv_cant" placeholder="0" />
+                    </Field>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem' }}>
                       <input type="checkbox" name="inv_usar_sacos" />
                       La cantidad está en sacos (multiplica por kg del saco)
                     </label>
                   </>
-                )}
+                ) : null}
               </div>
             )}
 
