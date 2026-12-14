@@ -46,6 +46,7 @@ export default function Reportes() {
   const [rangoDesde, setRangoDesde] = useState(inicioMesISO())
   const [rangoHasta, setRangoHasta] = useState(hoyISO())
   const [loteReporteId, setLoteReporteId] = useState('')
+  const [filtrarLotePorFecha, setFiltrarLotePorFecha] = useState(false)
 
   const galponById = useMemo(
     () => Object.fromEntries((data?.galpones || []).map((g) => [g.id, g])),
@@ -331,9 +332,15 @@ export default function Reportes() {
     if (tab === 'por_lote') {
       const lotesBase = (data.lotes || []).filter((l) => !l.eliminado)
       const lotesExport = loteReporteId ? lotesBase.filter((l) => l.id === loteReporteId) : lotesBase
-      const finFilt = (data.finanzas || []).filter((f) => (!rangoDesde || f.fecha >= rangoDesde) && (!rangoHasta || f.fecha <= rangoHasta))
-      const insFilt = (data.movimientos_insumos || []).filter((m) => (!rangoDesde || m.fecha >= rangoDesde) && (!rangoHasta || m.fecha <= rangoHasta))
-      nombreArchivo = `reporte_lotes_${rangoDesde || 'inicio'}_al_${rangoHasta || 'hoy'}.csv`
+      const finFilt = filtrarLotePorFecha
+        ? (data.finanzas || []).filter((f) => (!rangoDesde || f.fecha >= rangoDesde) && (!rangoHasta || f.fecha <= rangoHasta))
+        : (data.finanzas || [])
+      const insFilt = filtrarLotePorFecha
+        ? (data.movimientos_insumos || []).filter((m) => (!rangoDesde || m.fecha >= rangoDesde) && (!rangoHasta || m.fecha <= rangoHasta))
+        : (data.movimientos_insumos || [])
+      nombreArchivo = filtrarLotePorFecha
+        ? `reporte_lotes_${rangoDesde || 'inicio'}_al_${rangoHasta || 'hoy'}.csv`
+        : `reporte_lotes_historico_${hoyISO()}.csv`
       filas = [
         ['Lote', 'Linea', 'Estado', 'Edad', 'Inicial', 'Vivas', 'Bajas', 'Mortalidad %', 'Retiradas', 'Alimento (kg)', 'Costo Alimento (USD)', 'Otros Gastos (USD)', 'Ingresos (USD)', 'Resultado (USD)', 'Ingresos (Bs)', 'Gastos (Bs)', 'Resultado (Bs)']
       ]
@@ -526,6 +533,8 @@ export default function Reportes() {
           setHasta={setRangoHasta}
           loteId={loteReporteId}
           setLoteId={setLoteReporteId}
+          filtrarLotePorFecha={filtrarLotePorFecha}
+          setFiltrarLotePorFecha={setFiltrarLotePorFecha}
         />
       )}
 

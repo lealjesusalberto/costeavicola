@@ -118,7 +118,7 @@ export function calcularResumenIntegral(data, desde, hasta) {
   return res
 }
 
-export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta, setHasta, loteId: loteIdProp, setLoteId: setLoteIdProp }) {
+export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta, setHasta, loteId: loteIdProp, setLoteId: setLoteIdProp, filtrarLotePorFecha = false, setFiltrarLotePorFecha }) {
   const [loteIdLocal, setLoteIdLocal] = useState('')
   const loteId = loteIdProp !== undefined ? loteIdProp : loteIdLocal
   const setLoteId = setLoteIdProp || setLoteIdLocal
@@ -134,8 +134,12 @@ export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta,
   const lotesAMostrar = loteId
     ? lotesActivosYHistoricos.filter((l) => l.id === loteId)
     : lotesActivosYHistoricos
-  const finanzasFiltradas = (data.finanzas || []).filter((f) => (!desde || f.fecha >= desde) && (!hasta || f.fecha <= hasta))
-  const insumosFiltrados = (data.movimientos_insumos || []).filter((m) => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta))
+  const finanzasLoteSource = (modo === 'por_lote' && !filtrarLotePorFecha)
+    ? (data.finanzas || [])
+    : (data.finanzas || []).filter((f) => (!desde || f.fecha >= desde) && (!hasta || f.fecha <= hasta))
+  const insumosLoteSource = (modo === 'por_lote' && !filtrarLotePorFecha)
+    ? (data.movimientos_insumos || [])
+    : (data.movimientos_insumos || []).filter((m) => (!desde || m.fecha >= desde) && (!hasta || m.fecha <= hasta))
 
   return (
     <>
@@ -144,16 +148,27 @@ export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta,
         setFechaDesde={setDesde}
         fechaHasta={hasta}
         setFechaHasta={setHasta}
-        label="Período del Reporte (Movimientos Reales Registrados)"
-        onReset={() => { setDesde(inicioMesISO()); setHasta(hoyISO()) }}
+        label={modo === 'por_lote' && !filtrarLotePorFecha ? 'Historial Completo del Lote (o activa el filtro por fechas)' : 'Período del Reporte (Movimientos Reales Registrados)'}
       >
         {modo === 'por_lote' && (
-          <select value={loteId} onChange={(e) => setLoteId(e.target.value)} style={{ width: 'auto', padding: '7px 10px' }}>
-            <option value="">Todos los lotes ({lotesActivosYHistoricos.length})</option>
-            {lotesActivosYHistoricos.map((l) => (
-              <option key={l.id} value={l.id}>{l.codigo} ({l.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'})</option>
-            ))}
-          </select>
+          <>
+            <select value={loteId} onChange={(e) => setLoteId(e.target.value)} style={{ width: 'auto', padding: '7px 10px' }}>
+              <option value="">Todos los lotes ({lotesActivosYHistoricos.length})</option>
+              {lotesActivosYHistoricos.map((l) => (
+                <option key={l.id} value={l.id}>{l.codigo} ({l.tipo_ave === 'engorde' ? 'Engorde' : 'Ponedoras'})</option>
+              ))}
+            </select>
+            {setFiltrarLotePorFecha && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                <input
+                  type="checkbox"
+                  checked={filtrarLotePorFecha}
+                  onChange={(e) => setFiltrarLotePorFecha(e.target.checked)}
+                />
+                Solo en rango de fechas
+              </label>
+            )}
+          </>
         )}
       </DateRangeFilter>
 
@@ -235,9 +250,9 @@ export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta,
             {lotesAMostrar.map((loteItem) => {
               const loteStats = calcularEstadisticasLote(loteItem, data.movimientos || [])
               const loteEdad = calcularEdadLote(loteItem)
-              const loteFin = resumenFinancieroLote(loteItem.id, finanzasFiltradas, insumosFiltrados)
+              const loteFin = resumenFinancieroLote(loteItem.id, finanzasLoteSource, insumosLoteSource)
               const lotePesajes = (data.pesajes || [])
-                .filter((p) => p.lote_id === loteItem.id && (!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta))
+                .filter((p) => p.lote_id === loteItem.id && (!filtrarLotePorFecha || ((!desde || p.fecha >= desde) && (!hasta || p.fecha <= hasta))))
                 .sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
 
               return (
@@ -265,14 +280,14 @@ export default function ReportesIntegrales({ modo, data, desde, setDesde, hasta,
                     </div>
 
                     <div style={{ fontSize: '0.85rem', display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                      <strong>Finanzas del Período (USD)</strong>
+                      <strong>{filtrarLotePorFecha ? 'Finanzas del Período (USD)' : 'Finanzas del Lote (USD)'}</strong>
                       <div>Alimento consumido: <strong>{loteFin.kgConsumidos.toFixed(1)} kg ({formatMoneda(loteFin.costoAlimento.USD, 'USD')})</strong></div>
                       <div>Otros gastos: <strong>{formatMoneda(loteFin.otrosGastos.USD, 'USD')}</strong></div>
                       <div>Ingresos: <strong style={{ color: '#047857' }}>{formatMoneda(loteFin.ingresos.USD, 'USD')}</strong></div>
                       <div>Ganancia o pérdida: <strong style={{ color: loteFin.resultado.USD >= 0 ? '#047857' : '#dc2626' }}>{formatMoneda(loteFin.resultado.USD, 'USD')}</strong></div>
                       {(loteFin.ingresos.Bs > 0 || loteFin.gastosTotales.Bs > 0) && (
                         <>
-                          <strong style={{ marginTop: '6px' }}>Finanzas del Período (Bs)</strong>
+                          <strong style={{ marginTop: '6px' }}>{filtrarLotePorFecha ? 'Finanzas del Período (Bs)' : 'Finanzas del Lote (Bs)'}</strong>
                           <div>Alimento consumido: <strong>{formatMoneda(loteFin.costoAlimento.Bs, 'Bs')}</strong></div>
                           <div>Otros gastos: <strong>{formatMoneda(loteFin.otrosGastos.Bs, 'Bs')}</strong></div>
                           <div>Ingresos: <strong style={{ color: '#047857' }}>{formatMoneda(loteFin.ingresos.Bs, 'Bs')}</strong></div>
